@@ -2,7 +2,9 @@
 
 **[Download the free beta for Mac and Windows](https://github.com/VSegenis/chordworks-vst3/releases)** · [User manual (PDF)](https://vsegenis.github.io/chordworks-manual/ChordWorks-User-Manual.pdf) · [Ableton Live version](https://maxforlive.com/library/device/18060)
 
-![ChordWorks, the Guitar tab](images/guitar.png)
+[![Watch the intro video (1:35): ChordWorks in Nuendo and Ableton Live](images/video.png)](https://www.youtube.com/watch?v=ss231FHI1sM)
+
+*Intro video (1:35): the plugin in Nuendo, then the device in Ableton Live*
 
 ChordWorks is a chord and composition tool. Find chords, shape how they are voiced and played, add guitar, bass, drums, melody and arpeggios, arrange it all into a song, and learn the theory behind it as you go. It makes MIDI only: the sounds come from your own instruments.
 
@@ -34,6 +36,8 @@ If it is not listed, right-click the downloaded zip, choose *Properties*, tick *
 `INSTALL.txt` in the download has the first steps for Nuendo, Cubase and FL Studio, and for Reaper in the Windows one. The [user manual (PDF)](https://vsegenis.github.io/chordworks-manual/ChordWorks-User-Manual.pdf) is written for the Live version; the window is the same.
 
 ## What is in it
+![ChordWorks, the Guitar tab](images/guitar.png)
+
 - 74 chord templates by genre, a progression generator, 8 voicing styles with voice leading, and a "Why?" that explains each chord
 - "Idea": a full loop in one click
 - Guitar in 33 styles, 29 ready-made riffs and a riff editor. One click turns a riff into an open chorus or a half-time breakdown, and a second guitar plays along in harmony. It can send the articulation and string notes of Odin 3 and Odin X
