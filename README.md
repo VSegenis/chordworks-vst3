@@ -1,6 +1,6 @@
 # ChordWorks: chord, guitar, bass and drum MIDI plugin (VST3)
 
-**[Download the free beta for Mac](https://github.com/VSegenis/chordworks-vst3/releases)** · [User manual (PDF)](https://vsegenis.github.io/chordworks-manual/ChordWorks-User-Manual.pdf) · [Ableton Live version](https://maxforlive.com/library/device/18060)
+**[Download the free beta for Mac and Windows](https://github.com/VSegenis/chordworks-vst3/releases)** · [User manual (PDF)](https://vsegenis.github.io/chordworks-manual/ChordWorks-User-Manual.pdf) · [Ableton Live version](https://maxforlive.com/library/device/18060)
 
 ![ChordWorks, the Guitar tab](images/guitar.png)
 
@@ -11,18 +11,27 @@ This is the VST®3 version of the [ChordWorks device for Ableton Live](https://m
 ![ChordWorks, the Chords page](images/chords.png)
 
 ## You need
-- A Mac with an **Apple chip** (M1 or newer), macOS 12 or newer. No Intel Macs and no Windows yet.
-- A program that loads VST3 instruments and passes MIDI between plugins. Tried in **Nuendo 15** and **FL Studio 2026**. Cubase should work like Nuendo, but it has not been tried.
+- **Mac:** an Apple chip (M1 or newer), macOS 12 or newer. No Intel Macs.
+- **Windows:** Windows 10 or 11, 64-bit. This version is new: please [tell how it goes](https://github.com/VSegenis/chordworks-vst3/issues).
+- A program that loads VST3 instruments and passes MIDI between plugins. Tried in **Nuendo 15** and **FL Studio 2026** on the Mac, and in **Reaper 7** on Windows. Cubase should work like Nuendo, but it has not been tried.
 - For Ableton Live, use the [Max for Live device](https://maxforlive.com/library/device/18060) instead.
 
 ## Install
-1. Download the zip from the [latest release](https://github.com/VSegenis/chordworks-vst3/releases) and open it.
+### Mac
+1. Download the `mac` zip from the [latest release](https://github.com/VSegenis/chordworks-vst3/releases) and open it.
 2. Close your music program, and put `ChordWorks.vst3` in `~/Library/Audio/Plug-Ins/VST3` (Finder: Go > Go to Folder).
 3. Open your music program. ChordWorks is listed as an instrument.
 
 **macOS will probably block it the first time**, because this beta is not signed with a paid Apple developer account. Close the message, open System Settings > Privacy & Security, choose *Open Anyway* next to ChordWorks, and start your music program again.
 
-`INSTALL.txt` in the download has the first steps for Nuendo, Cubase and FL Studio. The [user manual (PDF)](https://vsegenis.github.io/chordworks-manual/ChordWorks-User-Manual.pdf) is written for the Live version; the window is the same.
+### Windows
+1. Download the `windows` zip from the [latest release](https://github.com/VSegenis/chordworks-vst3/releases) and unpack it.
+2. Close your music program, and copy the whole `ChordWorks.vst3` folder into `C:\Program Files\Common Files\VST3`.
+3. Open your music program and let it scan its plugins. ChordWorks is listed as an instrument.
+
+If it is not listed, right-click the downloaded zip, choose *Properties*, tick *Unblock*, unpack it again and copy the folder again.
+
+`INSTALL.txt` in the download has the first steps for Nuendo, Cubase and FL Studio, and for Reaper in the Windows one. The [user manual (PDF)](https://vsegenis.github.io/chordworks-manual/ChordWorks-User-Manual.pdf) is written for the Live version; the window is the same.
 
 ## What is in it
 - 74 chord templates by genre, a progression generator, 8 voicing styles with voice leading, and a "Why?" that explains each chord
