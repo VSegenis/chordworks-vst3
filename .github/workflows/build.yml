@@ -1,0 +1,66 @@
+# Builds the plugin for Mac and Windows and runs all tests. Started by hand: Actions > Build > Run workflow
+name: Build
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  page:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 build.py && node tests/run.js -j 4
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: git clone -q --depth 1 --branch 9.0.7 https://github.com/juce-framework/JUCE.git vst/JUCE
+      - run: zsh vst/test.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ChordWorks-mac
+          path: |
+            vst/build/ChordWorks_artefacts/Release/VST3
+            vst/build/test.log
+          retention-days: 14
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: JUCE and WebView2
+        shell: pwsh
+        run: |
+          git clone -q --depth 1 --branch 9.0.7 https://github.com/juce-framework/JUCE.git vst/JUCE
+          nuget install Microsoft.Web.WebView2 -Version 1.0.3485.44 -OutputDirectory vst/pkg -Verbosity quiet
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Build
+        shell: pwsh
+        run: |
+          python build.py
+          if ($LASTEXITCODE) { exit 1 }
+          cmake -S vst -B vst/build -A x64 -DJUCE_WEBVIEW2_PACKAGE_LOCATION="$PWD/vst/pkg"
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build vst/build --config Release --target ChordWorks_VST3 ChordWorksHostTest --parallel
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Test
+        shell: pwsh
+        run: |
+          $h = Get-ChildItem vst/build -Recurse -Filter ChordWorksHostTest.exe | Select-Object -First 1
+          $v = Get-ChildItem vst/build -Recurse -Directory -Filter ChordWorks.vst3 | Select-Object -First 1
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item -Recurse $v.FullName out/ChordWorks.vst3
+          Copy-Item $h.FullName out/
+          Copy-Item (Get-ChildItem vst/pkg -Recurse -Filter LICENSE.txt | Select-Object -First 1).FullName out/WebView2-LICENSE.txt
+          $p = Start-Process $h.FullName -ArgumentList "`"$PWD\out\ChordWorks.vst3`"", "`"$PWD\out\window.png`"" -RedirectStandardOutput out/test.log -RedirectStandardError out/test-err.log -PassThru
+          if (-not $p.WaitForExit(420000)) { $p.Kill(); Add-Content out/test.log 'FAIL it hung' }
+          Get-Content out/test.log
+          if (-not (Select-String -Path out/test.log -Pattern ' passed, 0 failed' -Quiet)) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ChordWorks-windows
+          path: out
+          retention-days: 14

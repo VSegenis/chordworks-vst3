@@ -1,0 +1,68 @@
+// ChordWorks. Copyright (C) 2026 VSegenis. SPDX-License-Identifier: AGPL-3.0-only
+/* Bass sound: DjinnBass 2, NocturnalBass, OmniBass (SubMission Audio, one engine; measured in Live). Checks what is sent, not how it sounds.
+   node trubass.js */
+const load=require('./page.js'), J=JSON.stringify; let pass=0, fail=0;
+const ok=(c,m,x)=>{ if(c) pass++; else { fail++; if(fail<15) console.log('FAIL '+m,x===undefined?'':J(x).slice(0,500)); } };
+const mk=o=>{ const A=load(Object.assign({max:true,both:true},o)); if(A.inlets.nostate) A.inlets.nostate(); const S=A.S; S.hintDone=true; A.ensureSections(); A.sandbox.Blob=function(p){ A.blob=p[0]; }; S.root=4; S.scale='minor'; const k={root:4,scale:A.E.SCALE_BY_ID.minor};
+  S.prog=['i','VI','iv','v'].map(r=>A.newSlot(A.E.parseRoman(r,k))); S.M.playChords=true; S.M.playBass=true; S.M.playMel=true; S.R.bass='gen'; S.R.bassGen=Object.assign({},A.RH.BASS_DEFAULTS); A.syncCur(); return A; };
+const act=(A,n,d)=>A.ACT[n]({dataset:d||{}}), four=(m,i,n)=>Array.from({length:n},(_,k)=>m.slice(i+k*4,i+k*4+4));
+const seq=A=>{ A.out.length=0; A.sendEv(); A.flush(); const m=A.out.filter(q=>q[0]==='evload').pop(), i=3+m[2]; return {total:m[1],l:four(m,i+1,m[i])}; };
+const block=(l,b)=>l.filter(e=>(e[2]>>7)===b).map(e=>[e[0],e[1],e[2]&127,e[3]]);
+const write=(A,t,w)=>{ A.S.writeTarget=t; A.S.writeWhat=w; A.flush(); A.out.length=0; act(A,'writeclip'); return A.out.filter(m=>/^write/.test(m[0])).pop()||null; }, clip=m=>four(m,5,m[4]);
+const IDS={djinn2:[0,3,4,6,9,11,17],nocturnal:[0,3,4,6,9,11,17],omni:[0,3,4,6,9,11]}, STR=[123,124,125,126,127], isStr=e=>e[2]>=123;
+const isKey=e=>e[3]===1;
+// every rule about the list one bass gets
+function rules(l,id,bpm,total,tag){ const s=l.slice().sort((a,b)=>a[0]-b[0]||a[3]-b[3]), K=s.filter(e=>isKey(e)&&!isStr(e)), Q=s.filter(e=>isKey(e)&&isStr(e)), N=s.filter(e=>!isKey(e)), ms=bpm/60000;
+  ok(K.every(e=>IDS[id].includes(e[2])),'only keys we know for this bass',[tag,[...new Set(K.map(e=>e[2]))]]); ok(N.every(e=>e[2]>=24&&e[2]<=79),'notes it can play',[tag,N.find(e=>e[2]<24||e[2]>79)]);
+  ok(!s.some(e=>!(e[1]>0)||e[0]<0||!e.every(Number.isFinite)),'sound numbers',tag);
+  let bad=null; K.forEach((e,i)=>{ const n=K[i+1]; if(n&&e[0]+e[1]>n[0]+1e-4) bad=[e,n]; }); ok(!bad,'one key down at a time',[tag,bad]);
+  if(N.length) ok(K.length&&K[0][0]<=N[0][0]+1e-6&&N[0][0]-K[0][0]<=4.1*ms+1e-4,'the first note has its key',[tag,K[0],N[0]]);
+  bad=null; const S=[...new Set(N.map(e=>e[0]))]; S.forEach((t,i)=>{ if(i&&t-S[i-1]<0.04) return; const k=K.filter(e=>e[0]<=t+1e-6).pop(); if(k&&k[0]>t-0.0001-4.1*ms&&k[0]+k[1]<t) bad=[k,t]; }); ok(!bad,'a key is still down when its note starts',[tag,bad]); 
+  // a slide is silent unless both its notes are forced onto one string whose open note lies below both (measured)
+  K.filter(k=>k[2]===11).forEach(k=>{ const j=N.findIndex(n=>n[0]>k[0]+1e-9&&n[0]<=k[0]+k[1]+1e-9), b=N[j], a=N[j-1], q=n=>Q.filter(e=>e[0]<=n[0]+1e-6&&e[0]+e[1]>n[0]&&n[0]-e[0]<4.1*ms+1e-4).map(e=>e[2]); ok(b&&a&&b[2]!==a[2]&&q(a).length===1&&q(a)[0]===q(b)[0],'both notes of a slide on one string',[tag,a,b,a&&q(a),b&&q(b)]);
+    if(a&&b){ const open={123:55,124:50,125:45,126:40,127:35}[q(a)[0]], low=Math.min(a[2],b[2]); ok(open<low||q(a)[0]===127,'above its open note',[tag,open,low]); } });
+  ok(Q.every(e=>K.some(k=>k[2]===11&&Math.abs(k[0]-e[0])<6)),'string keys only around a slide',tag); return {K,N,Q}; }
+// marks → keys, with a list of our own: [t,d,p,v,2,mark]
+{ const B=mk().RH.G.BASS, ms=120/60000; for(const id of Object.keys(IDS)){ const P=B.plug({plug:id}), want={2:3,3:3,4:4,5:6,7:9,8:9,9:0,10:0,11:IDS[id].includes(17)?17:0};
+  for(const m of Object.keys(want).map(Number)){ const l=[[0,.4,28,90,2],[.5,.4,30,90,2,m],[1,.4,28,90,2],[1.5,.4,28,90,2]], c=J(l), o=B.render(l,P,120,2); ok(J(l)===c,'the list it gets is not changed'); const {K}=rules(o,id,120,2,[id,m]), k=want[m];
+    ok(J(K.map(e=>e[2]))===J(k?[0,k,0]:[0]),'mark '+m+': its key, then back to the ordinary stroke once',[id,K]); ok(J(o.filter(e=>!isKey(e)).map(e=>e[3]))==='[90,90,90,90]','loudness stays',[id,m]); }
+  const two=B.render([[0,.4,28,90,2,4],[.5,.4,28,90,2,4],[1,.4,28,90,2,3],[1.5,.4,28,90,2,2]],P,120,2).filter(isKey).map(e=>e[2]); ok(J(two)===J([4,4,3,3]),'every technique presses its key again',[id,two]);
+  const rest=B.render([[0,.3,28,90,2],[.5,.3,28,90,2,3],[3,.3,28,90,2]],P,120,4).filter(isKey); ok(J(rest.map(e=>e[2]))==='[0,3,0]'&&rest[2][0]>.8&&rest[2][0]<1,'in a long rest the ordinary stroke comes back at once',[id,rest]);
+  const end=B.render([[0,.3,28,90,2,3]],P,120,4).filter(isKey); ok(J(end.map(e=>e[2]))==='[3,0]'&&end[1][0]<1,'also in the rest before the loop',[id,end]);
+  const g=.16, sl=B.render([[0,g-.01,28,90,2],[g,1,31,90,2,6],[1.5,.4,28,90,2]],P,120,2), sk=rules(sl,id,120,2,'slide').K; ok(J(sk.map(e=>e[2]))==='[0,11,0]'&&sk[1][0]>=.05&&sk[1][0]<g&&sk[1][0]+sk[1][1]>g,'a slide lies across its two notes, then the ordinary stroke',[id,sk]);
+  const chord=B.render([[0,.4,28,90,2,3],[.01,.4,35,90,2,3]],P,120,2).filter(isKey); ok(chord.filter(e=>e[2]===3).length===1,'two notes together: one key',[id,chord]);
+  const w=B.plug({plug:id,as:'written'}); ok(B.note(28,w)===28&&B.note(28,P)===40&&B.note(23,P)===35&&B.note(16,P)===28&&B.note(11,P)===35&&B.note(23,w)===35,'octave: up, or as written; never on the plugin\'s own key 23',id); }
+  { const P=B.plug({plug:'omni'}), n=(l,bpm)=>rules(B.render(l,P,bpm||120,8),'omni',bpm||120,8,l), keys=x=>x.Q.map(e=>e[2]);
+    ok(J(keys(n([[0,.95,38,90,2],[1,1,33,90,2,6]])))==='[126,126]','D down to A: on the E string'); ok(J(keys(n([[0,.95,40,90,2],[1,1,45,90,2,6]])))==='[124,124]','higher up: on the D string');
+    ok(J(keys(n([[0,.95,33,90,2],[1,.95,35,90,2,6],[2,.95,38,90,2,6],[3,1,28,90,2,6]])))==='[127,127,127,127]','a chain stays on the string of its lowest note'); ok(J(keys(n([[0,.95,18,90,2],[1,1,16,90,2,6]])))==='[127,127]','very low: the lowest string');
+    ok(n([[0,.95,33,90,2],[1,1,33,90,2,6]]).Q.length===0&&n([[0,.3,33,90,2],[2,1,28,90,2,6]]).Q.length===0,'no slide to the same note, or over a rest');
+    const f=n([[0,2,33,90,2,9],[3,.5,28,90,2]]); ok(f.N.length===3&&f.N[1][2]===38&&f.N[1][3]===40&&Math.abs(f.N[1][0]+f.N[1][1]-2)<1e-6&&f.N[0][0]+f.N[0][1]<f.N[1][0]&&f.K.some(e=>e[2]===11),'a slide off: a soft low note slid to, over when the note was',f.N);
+    ok(n([[0,.4,33,90,2,9],[3,.5,28,90,2]]).N.length===2&&n([[0,2,13,90,2,9]]).N.length===1,'too short or too low to slide off: as it is'); const h=n([[0,.3,33,90,2],[2,1,35,90,2,7]]); ok(!h.K.some(e=>e[2]===9),'nothing rings: no hammer-on',h.K); }
+  ok(!('as' in B.plug({plug:'ezbass',as:'written'}))&&B.note(28,B.plug({plug:'ezbass',as:'written'}))===40&&B.plug({plug:'any',as:'written'}).id==='any','the octave choice is only theirs'); }
+// the player and the bass line, every feel, tempo and way out
+const FE=mk().RH.BASS_FEELS.map(f=>f.id); let used={};
+FE.forEach((feel,fi)=>{ Object.keys(IDS).forEach((id,j)=>{ const bpm=[60,120,240][(fi+j)%3], meter=['4/4','3/4','7/8','6/8'][(fi+j)%4], A=mk(), S=A.S, tag=[feel,id,bpm,meter]; if(meter!=='4/4') A.setMeter(meter); S.bpm=bpm; if(A.inlets.tempo) A.inlets.tempo(bpm); act(A,'bkind',{v:'player'}); Object.assign(S.R.bassGen,{feel,play:'groove',slap:'all',ghost:1,density:.8,low:23,high:47}); A.syncCur(); const real=A.bpmNow();
+  S.out={split:true,bus:2}; const a=seq(A), shared=J(write(A,0,'both')); act(A,'bsound',{v:id}); ok(S.bs.plug===id,'kept with the song'); const b=seq(A), r=rules(block(b.l,3),id,real,b.total,tag); r.K.forEach(e=>used[id+e[2]]=1);
+  const p=block(a.l,3); ok(p.length===r.N.length&&p.every((e,i)=>Math.abs(e[0]-r.N[i][0])<1e-6&&e[3]===r.N[i][3]&&(e[2]-r.N[i][2])%12===0),'the same notes, an octave up',tag); ok(J(a.l.filter(e=>e[2]>>7!==3))===J(b.l.filter(e=>e[2]>>7!==3)),'the other parts untouched',tag);
+  ok(b.l.filter(e=>e[2]>>7===3&&e[3]===1&&(e[2]&127)===0).every(e=>e[2]===384),'key 0 keeps its track',tag); ok(J(write(A,0,'both'))===shared,'a shared clip is as before',tag); rules(clip(write(A,0,'bass')),id,real,0,[...tag,'clip']);
+  S.out={split:false,bus:1}; const s1=J(seq(A)); act(A,'bsound',{v:'any'}); ok(J(seq(A))===s1,'a shared track gets no keys',tag); S.out={split:true,bus:2}; ok(J(seq(A))===J(a),'back to any sound: exactly as it was',tag); }); });
+ok(used.djinn24&&used.djinn26&&used.omni4&&used.omni6&&used.nocturnal4&&used.nocturnal6&&used.nocturnal3,'slap, pop and ghost do come from the player',used);
+// held keys, a painted riff, the octave, the page, saved songs
+for(const id of Object.keys(IDS)){ const A=mk(), S=A.S; act(A,'bkind',{v:'player'}); S.trig.mode='prog'; S.keysPlay='rhythm'; S.R.pattern='eighths'; S.bass=true; S.out={split:true,bus:1}; act(A,'bsound',{v:id}); A.flush(); A.out.length=0; A.sendPads(true); A.flush(); const m=A.out.filter(x=>x[0]==='padmap').pop(); ok(m&&m.slice(1).every(x=>!Number.isNaN(x))&&m.includes(128),'held keys carry key 0 for the bass',id);
+  const B=mk(), T=B.S; act(B,'bkind',{v:'player'}); Object.assign(T.R.bassGen,{mine:1,riff:{bars:['Nnnn M.gx L--- F---'],nt:['RRRR RRRR RRRR RRRR']}}); T.out={split:true,bus:2}; if(B.RH.bassMine(T.R.bassGen,'4/4')){ B.syncCur(); act(B,'bsound',{v:id}); const b=seq(B), r=rules(block(b.l,3),id,B.bpmNow(),b.total,[id,'riff']), ks=r.K.map(e=>e[2]); ok(ks.includes(11)&&ks.includes(3)&&ks.includes(17)===(id!=='omni'),'a painted slide, ghost and mute',[id,ks]); } else ok(false,'the riff is read',id);
+  const h=()=>{ S.view='bass'; A.renderInner(); return A.sandbox.document.getElementById('app').innerHTML; }; ok(!/First version|not yet tried/.test(h())&&/As written/.test(h()),'the card is right',id); const up=block(seq(A).l,1).filter(e=>e[3]>1).map(e=>e[2]); act(A,'bsoct',{v:'written'}); const wr=block(seq(A).l,1).filter(e=>e[3]>1).map(e=>e[2]); ok(up.every((p,i)=>p-wr[i]===12),'as written: an octave lower',[id,up.slice(0,4),wr.slice(0,4)]);
+  const C=mk(); ok(C.loadState(J(S))&&C.RH.G.BASS.plug(C.S.bs).id===id&&C.RH.G.BASS.plug(C.S.bs).up===0,'saved with the Live Set',id); act(A,'bsoct',{v:'up'}); ok(J(S.bs)===J({plug:id}),'and back',S.bs); S.out={split:false,bus:1}; ok(/needs the bass on its own track/.test(h()),'says what it needs',id); }
+{ // the test did not notice when a key was allowed to run on into the next key. One key down at a time, also in 16ths at 240 BPM, and each note still hears its own
+  const A=mk(), S=A.S, B=A.RH.G.BASS; A.inlets.tempo(240); A.flush(); S.out={split:true,bus:1}; S.bs={plug:'omni'}; act(A,'bkind',{v:'player'}); Object.assign(S.R.bassGen,{mine:1,riff:{bars:['SPSP GNSN XnPs NSGP','snsn pnpn gngn SSPP']}}); Object.assign(S.R,{push:0,swing:0,human:0}); A.syncCur();
+  const l=block(seq(A).l,1), keys=l.filter(e=>e[3]===1&&e[2]<24).sort((a,b)=>a[0]-b[0]), notes=l.filter(e=>e[3]>1).sort((a,b)=>a[0]-b[0]); ok(notes.length>=28&&keys.length>=20,'(fast riff)',[notes.length,keys.length]);
+  ok(keys.every((k,i)=>!keys[i+1]||k[0]+k[1]<=keys[i+1][0]+1e-9),'one key down at a time',keys.filter((k,i)=>keys[i+1]&&k[0]+k[1]>keys[i+1][0]+1e-9).slice(0,3));
+  const want={S:4,P:6,G:3,X:3,N:0}, row='SPSPGNSNXNPSNSGP'+'SNSNPNPNGNGNSSPP'; let wrong=0; notes.forEach(n=>{ const step=Math.round(n[0]*4), down=keys.filter(k=>k[0]<=n[0]+1e-9&&k[0]+k[1]>n[0]-1e-9).map(k=>k[2]), last=keys.filter(k=>k[0]<=n[0]+1e-9).pop(), w=want[row[step%32]]; if((last?last[2]:0)!==w||(w&&!down.includes(w))||down.length>1) wrong++; }); ok(wrong===0,'each note under its own key, whether keys stay on or last a note',wrong); }
+// an eight-string guitar: these basses go an octave below it, and say how to tune them
+for(const [t,to,name] of [['7b',23,'B Standard'],['7a',21,'Drop A'],['8fs',18,'F# B E A D'],['8e',16,'Drop E']]) for(const id of Object.keys(IDS)){ const A=mk(), S=A.S; act(A,'bkind',{v:'player'}); S.R.guitar=Object.assign({},A.RH.GUITAR_DEFAULTS,{style:'chug8'}); S.gtr={plug:'odin3',tuning:t}; S.out={split:true,bus:2}; act(A,'bsound',{v:id}); A.syncCur(); S.view='bass';
+  const h=()=>{ A.renderInner(); return A.sandbox.document.getElementById('app').innerHTML; }; ok(/data-act="blow"/.test(h())&&/undefined|NaN/.test(h())===false,'the button is there',[t,id]); act(A,'blow'); ok(Math.min(S.R.bassGen.low,S.R.bassGen.high)===to,'down to the octave below the lowest string',[t,S.R.bassGen.low]); const x=h(); ok(x.includes(name)&&!/data-act="blow"/.test(x),'and how to tune the plugin',[t,id]);
+  const n=rules(block(seq(A).l,3),id,A.bpmNow(),0,[t,id]).N; ok(n.length&&Math.min(...n.map(e=>e[2]))<40,'low notes do come',[t,id,Math.min(...n.map(e=>e[2]))]); }
+{ // As written under an eight-string guitar. The floor (24) is far above the octave below the guitar (16), yet the line said "an octave below nearly all the way" and offered a button
+  const A=mk(), S=A.S; S.out={split:true,bus:1}; S.gtr={plug:'general',tuning:'8e'}; S.R.guitar=Object.assign({},A.RH.GUITAR_DEFAULTS,{on:true,style:'chug8',seed:3}); act(A,'bkind',{v:'player'}); A.syncCur(); S.view='bass';
+  S.bs={plug:'omni',as:'written'}; ok(!/data-act="blow"/.test(A.renderBass())&&/as low as a bass goes/.test(A.renderBass()),'As written, eight strings: no button, the plain line'); S.bs={plug:'omni'}; ok(/data-act="blow"/.test(A.renderBass()),'Up: the button'); act(A,'blow'); ok(S.R.bassGen.low===16&&/Drop E/.test(A.renderBass()),'pressed: Range from the octave below, and the tuning to choose',S.R.bassGen.low); S.R.bassGen.low=28;
+  S.gtr={plug:'general',tuning:'7b'}; S.bs={plug:'omni',as:'written'}; ok(/data-act="blow"/.test(A.renderBass()),'As written, seven strings: the button stays (one note short)'); }
+console.log(pass+' passed, '+fail+' failed'); process.exit(fail?1:0);

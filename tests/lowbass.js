@@ -1,0 +1,28 @@
+// ChordWorks. Copyright (C) 2026 VSegenis. SPDX-License-Identifier: AGPL-3.0-only
+// the bass guitar under seven- and eight-string riffs: it goes where the riff goes, a copy to My riff keeps the bass, Range for a five-string; the bass line is not touched
+const load=require('./page.js'),J=JSON.stringify; let pass=0,fail=0; const ok=(c,m,x)=>{ if(c) pass++; else { fail++; if(fail<20) console.log('FAIL',m,x===undefined?'':J(x)); } };
+const A=load({max:false}),S=A.S; A.ensureSections(); const RH=A.RH,G=RH.G,E=A.E,act=(a,d)=>A.ACT[a]({dataset:d||{}}), bass=()=>A.buildEvents().back.filter(e=>e[4]===2).sort((a,b)=>a[0]-b[0]), F=l=>J(l.map(e=>[+e[0].toFixed(3),e[2]]));
+const song=(root,rom)=>{ S.root=root; S.scale='minor'; const k={root,scale:E.SCALE_BY_ID.minor}; S.prog=(rom||['i','bVI','iv','bVII']).map(r=>A.newSlot(E.parseRoman(r,k))); A.syncCur(); S.M.playChords=false; S.R.human=0; S.R.bass='gen'; };
+const player=o=>{ S.R.bassGen=Object.assign({},RH.BASS_DEFAULTS,{kind:'player',play:'lock',ghost:0},o); }, gtr=o=>{ S.R.guitar=Object.assign({},RH.GUITAR_DEFAULTS,{on:true,style:'chug8',seed:3,amt:.7},o); };
+{ let copies=0, differ=0, turns=0, n=0; const oct={}; for(const st of RH.GUITAR_STYLES.filter(s=>G.lowFam(s)&&RH.riffOf(s.id)).map(s=>s.id)) for(const [t,lo] of [['std',28],['7b',28],['7b',23],['7a',28],['7a',21],['8fs',28],['8e',28]]) for(const seed of [2,5,9]) { song([4,11,9,6,2][seed%5]); S.gtr={plug:'general',tuning:t,lowPow:seed%2?'on':'off'}; gtr({style:st,seed}); player({low:lo});
+    const ev=A.buildEvents(), g=ev.chords.filter(e=>G.isTag(e[5])), b=bass(), id=[st,t,lo,seed]; let p=null; const o=oct[t+lo]=oct[t+lo]||[0,0]; b.forEach((e,i)=>{ ok(e[2]>=lo&&e[2]<=52&&e[1]>0&&!(b[i+1]&&e[0]+e[1]>b[i+1][0]+1e-6),'legal',[id,e]); const l=g.filter(q=>Math.abs(q[0]-e[0])<.02).map(q=>q[2]); if(!l.length) return; const m=Math.min(...l); n++; o[0]++; if(m-e[2]===12||m-e[2]===24) o[1]++; });
+    const was=F(b); act('rfsrc',{v:'riff'}); if(S.R.guitar.src!=='riff') { ok(false,'no copy',id); continue; } copies++; if(F(bass())!==was) differ++; }
+  console.log('copies',copies,'other bass',differ,'notes',n,'an octave below',J(oct)); ok(copies>300&&differ<=copies*.02,'a copy to My riff keeps the bass',[copies,differ]); for(const k of ['std28','7b23','7a21']) ok(oct[k][1]>oct[k][0]*.95,'an octave below the riff',[k,oct[k]]); }
+{ // a painted riff: up is up, down is down, whatever octave the steps are counted from
+  const run=(notes,t)=>{ song(9,['i','i']); S.gtr={plug:'general',tuning:t}; S.R.guitar=Object.assign({},RH.GUITAR_DEFAULTS,{on:true,style:'chug8',seed:3}); act('rfsrc',{v:'riff'}); const nt=notes.map(c=>c+'0').join('').match(/.{4}/g).join(' ');
+    S.R.guitar=Object.assign({},S.R.guitar,{fill:'off',tech:'off',riff:{from:'chug8',bars:['C-C- C-C- C-C- C-C-'],nt:[nt],wide:1}}); player({}); const g=A.buildEvents().chords.filter(e=>G.isTag(e[5])&&e[0]<3.99).map(e=>e[2]); return [g,bass().filter(e=>e[0]<3.99).map(e=>e[2])]; };
+  const see=(m,t,notes,g,b)=>{ const r=run([...notes],t); ok(J(r)===J([g,b]),m,r); };
+  see('up from the low A, step by step','7a','gfedcbag',[33,35,36,38,40,41,43,33],[33,35,36,38,40,41,43,33]);
+  see('down from the usual A','7a','0a0b0a0b',[45,43,45,41,45,43,45,41],[33,31,33,29,33,31,33,29]);
+  see('the same on six strings','std','0a0b0a0b',[45,43,45,41,45,43,45,41],[33,31,33,29,33,31,33,29]);
+  see('up from the usual A','7a','01020102',[45,47,45,48,45,47,45,48],[33,35,33,36,33,35,33,36]); }
+{ // Range for a five-string: only the bass guitar, only seven strings, only as far as needed, one undo step
+  song(9); gtr(); player({}); S.view='bass'; const card=()=>A.renderBass(), has=()=>/data-act="blow"/.test(card()); for(const [t,to] of [['7b',23],['7a',21]]) { player({}); S.gtr={plug:'general',tuning:t}; ok(has()&&card().includes(A.liveNoteName?A.liveNoteName(to):'Range down to'),'the button',t); act('blow'); ok(S.R.bassGen.low===to&&S.R.bassGen.high===52&&!has()&&/octave below/.test(card()),'set',[t,S.R.bassGen.low]); act('blow'); ok(S.R.bassGen.low===to,'twice is once'); }
+  for(const t of ['8fs','8e']) { player({}); S.gtr={plug:'general',tuning:t}; ok(!has()&&/same notes/.test(card()),'eight strings: no button',t); act('blow'); ok(S.R.bassGen.low===28,'nothing set'); }
+  S.gtr={plug:'general',tuning:'std'}; ok(!/class="blow"/.test(card()),'six strings: no word of it'); S.gtr={plug:'general',tuning:'7a'}; S.R.guitar=null; ok(!/class="blow"/.test(card()),'no guitar: no word of it'); gtr(); S.R.bassGen=Object.assign({},RH.BASS_DEFAULTS); ok(!/class="blow"/.test(card()),'the bass line: no word of it'); act('blow'); ok(S.R.bassGen.low===28,'the bass line keeps its Range');
+  player({low:52,high:28}); act('blow'); ok(Math.min(S.R.bassGen.low,S.R.bassGen.high)===21&&Math.max(S.R.bassGen.low,S.R.bassGen.high)===52,'a Range the wrong way round',[S.R.bassGen.low,S.R.bassGen.high]);
+  // EZbass gets those notes and not its own keys
+  player({low:21}); S.gtr={plug:'general',tuning:'7a'}; const z=G.BASS.render(bass(),G.BASS.plug({plug:'ezbass'}),120,16).filter(e=>e[5]!==8192); ok(z.length&&z.every(e=>e[2]>=33&&e[2]<=76)&&z.some(e=>e[2]===33),'EZbass plays the low A',z.slice(0,3)); }
+{ // the bass line (synths) is the same with every tuning
+  for(const follow of [false,true]) for(const style of ['rock8','groove','octave']) { const l=['std','7b','7a','8fs','8e'].map(t=>{ song(9); S.gtr={plug:'general',tuning:t}; gtr(); S.R.bassGen=Object.assign({},RH.BASS_DEFAULTS,{style,follow}); return J(bass()); }); ok(l[0].length>10&&new Set(l).size===1,'the bass line does not change',[style,follow]); } }
+console.log(pass+' passed, '+fail+' failed'); process.exit(fail?1:0);

@@ -51,4 +51,15 @@ If it is not listed, right-click the downloaded zip, choose *Properties*, tick *
 - Drums are dragged into the project, not played live.
 - Not in the plugin: writing clips by itself (drag them instead), reading MIDI from the project, and following the project's key.
 
+## Source code
+ChordWorks is open source under the [GNU Affero General Public License, version 3](LICENSE) (AGPL-3.0-only). In short: you may use, study, change and share it, also for money. If you pass it on, changed or not, or let others use a changed version over a network, you have to offer its source under the same licence. The songs you make with it are yours.
+
+| Folder | What is in it |
+|---|---|
+| `src/` | The window and everything musical, in plain JavaScript: `engine.js` (theory, chords, ear training), `rhythm.js` (rhythms, piano, guitar, bass, drums), `melody.js`, `modulation.js`, `detect.js`, `ui.js` |
+| `vst/` | The plugin around it, in C++ with [JUCE](https://juce.com): the window, the player that keeps time (`Sequencer.h`) and dragging files out |
+| `tests/` | Checks for the page. `vst/test/` has a small host that loads the finished plugin and checks what comes out |
+
+[BUILDING.md](BUILDING.md) tells how to build and test it. If you publish a version of your own, give it another name and its own plugin codes, so that it does not take the place of this one in people's projects.
+
 VST is a registered trademark of Steinberg Media Technologies GmbH. ChordWorks is not connected to the makers of the plugins and programs named here; the names belong to their owners. Licences of the parts made by others are in the download.

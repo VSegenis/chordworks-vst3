@@ -1,0 +1,23 @@
+// ChordWorks. Copyright (C) 2026 VSegenis. SPDX-License-Identifier: AGPL-3.0-only
+// The melody styles on the page: Lock groove, locked bars, New melody, ✦ Idea, saving, Grid and back, hidden settings. node melstylesui.js
+const load = require('./page.js'), J = JSON.stringify; let pass = 0, fail = 0; const ok = (c, m, x) => { if (c) pass++; else if (++fail < 25) console.log('FAIL', m, x === undefined ? '' : J(x).slice(0, 300)); };
+const A = load({max: true, both: true}); A.inlets.nostate(); A.S.hintDone = true; A.ensureSections(); const S = A.S, E = A.E, ML = A.ML, k = {root: 0, scale: E.SCALE_BY_ID.major, accidentals: 'auto'};
+S.prog = 'I V vi IV I V IV I'.split(' ').map(r => ({ch: E.parseRoman(r, k), beats: 4})); S.M.mode = 'melody'; S.M.playMel = true; S.M.mel.human = 0; S.M.seed = 5; S.view = 'melody';
+const line = () => A.buildEvents().line, bar = (l, b) => l.filter(e => e[0] >= b * 4 - 1e-6 && e[0] < b * 4 + 4 - 1e-6).map(e => e[0].toFixed(3) + ':' + e[2]).join(' '), act = (a, d) => A.ACT[a]({dataset: d || {}}), heard = l => J(l.map(e => [e[0].toFixed(3), e[2]]));
+// Lock groove (✦ Idea switches it on): a style that plays late swings and is pushed like the others
+{ S.M.mel.style = 'soul'; S.R.lockGroove = false; S.R.push = 0; S.M.mel.swing = 0.6; const own = J(line()); S.R.lockGroove = true; S.R.swing = 0.6; S.M.mel.swing = 0; ok(J(line()) === own, 'soul swings with Lock groove as with its own Swing');
+  S.R.swing = 0; const st = line(); S.R.push = 0.25; const pu = line(); ok(pu.some((e, i) => st[i] && e[0] < st[i][0] - 0.1), 'and is pushed', pu.slice(0, 8).map(e => e[0])); S.M.mel.style = 'straight'; const pl = J(line()); ML.melLate(line(), S.M.mel); ok(J(line()) === pl, 'a Plain style stays where it was'); S.R.push = 0; S.R.lockGroove = false; }
+for (const K of ML.MEL_KINDS) for (const lg of [false, true]) for (const sw of [0, 0.5]) { const id = [K.id, lg, sw];
+  S.M.mel.locks = null; S.M.mel.lockSig = null; S.M.mel.pickup = 0; S.R.lockGroove = lg; S.R.swing = sw; S.M.mel.swing = sw; act('mset', {k: 'mel.style', v: K.id});
+  const html = A.renderMelody(), fig = K.copy === 'figure'; ok(html.includes(K.hint + '.'), 'the hint of the style', id); ok(['Motif repeat', 'Contour', 'Chord tones', 'Leaps', 'Rests', 'Phrase'].every(x => fig === !html.includes('>' + x + '<')), 'only the figure hides what it does not use', id); ok(['Density', 'Humanize', 'Pickups', 'Range'].every(x => html.includes('>' + x + '<')), 'the others stay', id);
+  if (fig) { S.M.mel.pickup = 1; ok(A.renderMelody().includes('>Phrase<'), 'with pickups Phrase is back: it says where they go'); S.M.mel.pickup = 0; }
+  const a = line(); act('mlock', {v: '2'}); ok(heard(line()) === heard(a), 'a lock keeps the melody as it sounds', id); ok(S.M.mel.locks[2].every(e => Math.abs(e[0] * 4 - Math.round(e[0] * 4)) < 1e-6), 'and stores straight positions', id);
+  act('mregen'); const c = line(); ok(bar(c, 2) === bar(a, 2), 'New melody: the locked bar stays', id); ok(fig || heard(c) !== heard(a), 'the others are new', id);
+  act('mreroll', {v: '3'}); ok(Array.isArray(S.M.mel.locks[3]) && bar(line(), 2) === bar(a, 2), 'a re-rolled bar is locked, the other lock stays', id);
+  const was = S.prog[2].ch; S.prog[2].ch = E.parseRoman('ii', k); ok(A.renderMelody().includes('mrefit'), 'new chord under a lock: ↻ fit', id); act('mrefit', {v: '2'}); const cs = E.chordPcs(S.prog[2].ch); ok(S.M.mel.locks[2].filter(e => Math.abs(e[0] - Math.round(e[0])) < 1e-6).every(e => cs.includes(e[2] % 12)), 'fitted onto the chord', id); S.prog[2].ch = was;
+  act('munlock'); const now = J(line()); S.M = JSON.parse(J(S.M)); ok(J(line()) === now, 'saved and loaded: the same melody', id);
+  act('gsrc', {kind: 'mel', v: 'grid'}); const g = A.renderMelody(); ok(line().length > 0 && !g.includes(K.hint + '.') && g.includes('>Motif repeat<') && g.includes('>Contour<'), 'on the Grid: no style, all pitch settings', id); act('gsrc', {kind: 'mel', v: 'gen'}); ok(S.M.mel.style === K.id && J(line()) === now, 'Generated again: the style is back', id); }
+// ✦ Idea: every recipe names styles that exist, and what it rolls plays
+for (const x of A.IDEAS) if (x.mel) for (const s of [].concat(x.mel.style)) ok(ML.melKind(s) || ML.MEL_STYLES.some(q => q[0] === s), 'a style that exists', [x.id, s]);
+{ const seen = new Set(); for (let i = 0; i < 700; i++) { act('idea'); if (S.M.mode !== 'melody') continue; seen.add(S.M.mel.style); ok(line().length > 0, 'the idea has a melody', S.M.mel.style); } ok(ML.MEL_KINDS.every(K => seen.has(K.id)), 'every style turns up in the ideas', [...seen]); }
+console.log(pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
