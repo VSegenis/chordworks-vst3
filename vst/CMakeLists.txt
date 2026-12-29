@@ -1,6 +1,6 @@
 # ChordWorks. Copyright (C) 2026 VSegenis. SPDX-License-Identifier: AGPL-3.0-only
 cmake_minimum_required(VERSION 3.22)
-project(ChordWorksPlugin VERSION 0.11.1 LANGUAGES C CXX)
+project(ChordWorksPlugin VERSION 0.14 LANGUAGES C CXX)
 if(APPLE)
   enable_language(OBJCXX)
 endif()

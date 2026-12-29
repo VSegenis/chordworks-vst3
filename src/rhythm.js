@@ -609,7 +609,7 @@ const BASS_RIFFS = {
   country: {bars: ['R-------5-----5-', 'R-------5---3---', 'R---5---R---5---', 'R-----R-5-----5-', 'R---R---5---5---', 'R---3---5---3---', 'R-------5---2-3-', 'R-3-5---6-5-3---', 'R-5-3-5-R-5-6-5-', 'R-------5------- R-------3---2---', 'R---5---R---5--- R---2---3---5---'],
     end: ['5---5---', '2---3---', '3---2---', '5---6---', 'R-2-3-A-']}};
 // Auto: the feel from what the section plays
-const BASS_FEEL_OF = {guitar: {strum: 'pop', funk16: 'funk', funkline: 'funk', soul: 'soul', soul3: 'soul', postrock: 'ballad', skank: 'reggae', ballad: 'ballad', indie8: 'pop', indieoct: 'pop', popmute: 'pop', country: 'country', country6: 'country', shuffle: 'blues', slowblues: 'blues'}, piano: {ballad: 'ballad', cinema: 'ballad', reggae: 'reggae', boogie: 'blues', gospel: 'soul', neosoul: 'soul', lofi: 'soul', house: 'disco', jazz: 'jazz', montuno: 'latin', gothic: 'ballad', organ: 'ballad', rock: 'rock', synth: 'rock'},
+const BASS_FEEL_OF = {guitar: {strum: 'pop', funk16: 'funk', funkline: 'funk', soul: 'soul', soul3: 'soul', postrock: 'ballad', skank: 'reggae', ballad: 'ballad', indie8: 'pop', indieoct: 'pop', popmute: 'pop', country: 'country', country6: 'country', shuffle: 'blues', slowblues: 'blues', pickintro: 'ballad', pickdark: 'ballad', pickflow: 'ballad', pickfolk: 'country', pickmute: 'pop', pickfifth: 'ballad'}, piano: {ballad: 'ballad', cinema: 'ballad', reggae: 'reggae', boogie: 'blues', gospel: 'soul', neosoul: 'soul', lofi: 'soul', house: 'disco', jazz: 'jazz', montuno: 'latin', gothic: 'ballad', organ: 'ballad', rock: 'rock', synth: 'rock'},
   pattern: {sustain: 'ballad', bars: 'ballad', halves: 'ballad', ballad: 'ballad', six8ballad: 'ballad', reggae: 'reggae', funk: 'funk', tresillo: 'latin', habanera: 'latin', bossa: 'latin', clave32: 'latin', charleston: 'jazz', jazzcomp: 'jazz', jazzwaltz: 'jazz',
     offbeat: 'disco', house: 'disco', deepstab: 'disco', technostab: 'disco', trancegate: 'disco', tranceoff: 'disco', garagestab: 'disco', gate34: 'disco', gate68: 'disco', gate128: 'disco', liquid: 'soul', trapbell: 'ballad', boombapchop: 'soul', lofichop: 'soul', trappad: 'ballad', gospel: 'soul', gospeltrip: 'soul', shuffle: 'blues', shuffle128: 'blues', slowblues: 'blues'}};
 function bassFeel(R) {   // → {row, from}: from is the name of what decided it, '' when you chose it
@@ -1547,6 +1547,43 @@ const GUITAR_STYLES = [
     '6/8': ['T-----T-----|000000200000', 'T-----T-----|000000400000'],
     '12/8': ['T-----------T-----T-----|000000000000200000100000', 'T-----T-----T-----------|000000400000200000000000']},
     odd: (g, i) => 'T' + '-'.repeat(g * 2 - 1) + '|' + '024'[i % 3] + '0'.repeat(g * 2 - 1)},
+  // ---- picked: one string after another, the notes ringing into each other. r the chord's low note, á é í ó its four upper strings (RIFF_STRING). pick: a new chord begins with its low note. mut: its low notes are muted. rub: a step of a half tone is meant, and one low string keeps coming back
+  {id: 'pickintro', name: 'Clean intro', fam: 'clean', grp: 'picked', pick: true, shape: 'full', strum: 22, ring: true, fill: 0, m: {
+    '4/4': ['r-é-í-ó-í-é-í-é-', 'r-é-í-ó-r-é-í-ó-'],
+    '3/4': ['r-é-í-ó-í-é-', 'r-í-é-ó-í-é-'],
+    '6/8': ['r-é-í-ó-í-é-', 'r-í-é-ó-í-é-'],
+    '12/8': ['r-é-í-ó-í-é-r-é-í-ó-í-é-', 'r-é-í-ó-í-é-r-í-é-ó-í-é-']},
+    odd: (g, i) => (i ? i % 2 ? 'ó-í-é-í-' : 'é-í-é-í-' : 'r-é-í-é-').repeat(2).slice(0, g * 2).replace(/^(.{4,})r-/, '$1í-')},
+  {id: 'pickdark', name: 'Dark intro', fam: 'clean', grp: 'picked', pick: true, rub: true, shape: 'full', strum: 22, ring: true, fill: 0, m: {
+    '4/4': ['r-á-í-á-í-á-é-á-|0000000010000000', 'r-á-é-í-é-á-é-á-'],
+    '3/4': ['r-á-í-á-í-á-|000000001000', 'r-á-é-í-é-á-'],
+    '6/8': ['r-á-é-í-é-á-', 'r-á-é-í-é-á-|000000100000'],
+    '12/8': ['r-á-é-í-é-á-r-á-é-í-é-á-|000000000000000000100000', 'r-á-é-í-é-á-r-á-é-í-é-á-']},
+    odd: (g, i) => (i ? i % 2 ? 'í-á-é-á-' : 'é-á-í-á-' : 'r-á-é-á-').repeat(2).slice(0, g * 2) + (i === 1 ? '|1'.padEnd(g * 2 + 1, '0') : '')},
+  {id: 'pickflow', name: 'Flowing 16ths', fam: 'clean', grp: 'picked', pick: true, shape: 'full', strum: 22, ring: true, fill: 0, m: {
+    '4/4': ['réíóíéíéréíóíéíé', 'réíóréíóréíóíóíé'],
+    '3/4': ['réíóíéíóíéíé', 'réíóíéíéóíéí'],
+    '6/8': ['réíóíéréíóíé', 'réíóíéíóíéíé'],
+    '12/8': ['réíóíéréíóíéréíóíéréíóíé', 'réíóíéíóíéíéréíóíéíóíéíé']},
+    odd: (g, i) => (i ? 'éíóíéíóí' : 'réíóíéíó').repeat(2).slice(0, g * 2)},
+  {id: 'pickfolk', name: 'Fingerpicking', fam: 'clean', grp: 'picked', pick: true, shape: 'full', strum: 18, ring: true, fill: 0, m: {   // (the thumb goes back and forth between two low strings, the fingers play between its notes)
+    '4/4': ['r-ó-á-í-r-ó-á-í-', 'r---á-ó-r-í-á-ó-'],
+    '3/4': ['r-ó-á-í-á-ó-', 'r---á-ó-á-í-'],
+    '6/8': ['r-í-ó-á-í-ó-', 'r-ó-í-á-ó-í-'],
+    '12/8': ['r-í-ó-á-í-ó-r-í-ó-á-í-ó-', 'r-ó-í-á-ó-í-r-í-ó-á-í-ó-']},
+    odd: (g, i) => (i % 2 ? 'á-' : 'r-') + 'ó-í-'.repeat(4).slice(0, g * 2 - 2)},
+  {id: 'pickmute', name: 'Muted picking', fam: 'clean', grp: 'picked', pick: true, mut: true, shape: 'full', strum: 5, ring: true, fill: 0, m: {
+    '4/4': ['C-í-c-ó-c-í-c-ó-', 'C-c-í-c-c-ó-c-í-'],
+    '3/4': ['C-í-c-ó-c-í-', 'C-c-í-c-ó-í-'],
+    '6/8': ['C-í-ó-c-í-ó-', 'C-c-í-c-c-ó-'],
+    '12/8': ['C-í-ó-c-í-ó-C-í-ó-c-í-ó-', 'C-c-í-c-c-ó-C-c-í-c-c-ó-']},
+    odd: (g, i) => (i ? 'c-' : 'C-') + 'í-ó-'.repeat(4).slice(0, g * 2 - 2)},
+  {id: 'pickfifth', name: 'Fifths and ninths', fam: 'clean', grp: 'picked', pick: true, shape: 'power', strum: 10, ring: true, fill: 0, m: {   // (the octave of a power chord goes one step up and comes back)
+    '4/4': ['r-í-ó-í-ó-í-ó-í-|0000000010000000', 'r-í-ó-ó-í-ó-í-ó-|0000001000000010'],
+    '3/4': ['r-í-ó-í-ó-í-|000000001000', 'r-í-ó-ó-í-ó-|000000100000'],
+    '6/8': ['r-í-ó-ó-í-ó-|000000100000', 'r-í-ó-í-ó-í-'],
+    '12/8': ['r-í-ó-ó-í-ó-r-í-ó-í-ó-í-|000000100000000000000000', 'r-í-ó-ó-í-ó-r-í-ó-ó-í-ó-|000000100000000000100000']},
+    odd: (g, i) => (i ? 'ó-í-ó-í-' : 'r-í-ó-í-').repeat(2).slice(0, g * 2) + (i === 1 ? '|1'.padEnd(g * 2 + 1, '0') : '')},
 ];
 const GUITAR_STYLE = Object.assign(Object.create(null), Object.fromEntries(GUITAR_STYLES.map(s => [s.id, s])));
 /* ---- phrases (4/4 and 3/4): four bars, A A' A B. A bar is beats of 4 characters (16ths) or 3 (triplets); k K = a muted note, P p chord, - held.
@@ -1595,7 +1632,23 @@ const GUITAR_PH = {
     a3: ['r--- p-p- p---|0000 0010 0000', 'r--- p-pp p---|0000 0012 1000'], b3: ['r--- p-p- P---|0000 2010 0000', 'r--p p--- P---|0002 1000 0000']},
   // a slow melody, picked fast: chord tones on the beats, the steps between them only in passing
   postrock: {a: ['T--- ---- T--- ----|0000 0000 2000 0000', 'T--- ---- T--- T---|0000 0000 4000 2000', 'T--- T--- T--- ----|0000 1000 2000 0000', 'T--- ---- ---- T---|0000 0000 0000 4000', 'T--- T--- ---- T---|0000 4000 0000 3000'], b: ['T--- ---- T--- ----|0000 0000 4000 0000', 'T--- T--- T--- ----|0000 4000 7000 0000', 'T--- ---- ---- ----'],
-    a3: ['T--- ---- T---|0000 0000 2000', 'T--- T--- ----|0000 2000 0000', 'T--- T--- T---|0000 1000 2000'], b3: ['T--- T--- ----|0000 4000 0000', 'T--- ---- ----']}};
+    a3: ['T--- ---- T---|0000 0000 2000', 'T--- T--- ----|0000 2000 0000', 'T--- T--- T---|0000 1000 2000'], b3: ['T--- T--- ----|0000 4000 0000', 'T--- ---- ----']},
+  // picked chords: the same figure bar after bar, and in the fourth one something rings on
+  pickintro: {a: ['r-é- í-ó- í-é- í-é-', 'r-é- í-ó- r-é- í-ó-', 'r-í- é-ó- í-é- ó-í-', 'r-é- í-ó- é-í- ó-í-'], b: ['r-é- í-ó- í--- é---', 'r-é- í-ó- í-é- r---', 'r-é- í-ó- é--- ----'],
+    a3: ['r-é- í-ó- í-é-', 'r-í- é-ó- í-é-', 'r-é- ó-í- é-í-'], b3: ['r-é- í-ó- é---', 'r-é- í-ó- í---']},
+  pickdark: {a: ['r-á- í-á- í-á- é-á-|0000 0000 1000 0000', 'r-á- é-í- é-á- é-á-', 'r-á- é-í- í-é- á-é-|0000 0010 0000 0000', 'r--- á-é- í--- é-á-|0000 0000 1000 0000'], b: ['r-á- í-á- í--- ----|0000 0000 1000 0000', 'r-á- é-í- í--- é---|0000 0010 0000 0000', 'r--- á--- é--- í---'],
+    a3: ['r-á- í-á- í-á-|0000 0000 1000', 'r-á- é-í- é-á-', 'r--- á-é- í-é-|0000 0000 1000'], b3: ['r-á- é-í- í---|0000 0010 0000', 'r--- á--- í---']},
+  pickflow: {a: ['réíó éíóé íóéí óíéí', 'réíó íéíó réíó íéíó', 'réíó réíó réíó íóíé', 'réíé óéíé réíé óéíé'], b: ['réíó éíóé ó--- ----', 'réíó éíóé íóéí ó---', 'réíó íéíó í-é- r---'],
+    a3: ['réíó íéíó íéíé', 'réíó éíóé íóéí', 'réíé óéíé óéíé'], b3: ['réíó éíóé ó---', 'réíó í-é- r---']},
+  pickfolk: {a: ['r-ó- á-í- r-ó- á-í-', 'r--- á-ó- r-í- á-ó-', 'r-í- á-ó- r--ó á-í-', 'r--ó á-í- r-ó- á-í-'], b: ['r-ó- á-í- r--- ó---', 'r--- á-ó- r--- ----', 'r-ó- á-í- r-é- í-ó-'],
+    a3: ['r-ó- á-í- á-ó-', 'r--- á-ó- á-í-', 'r-í- á-ó- á-í-'], b3: ['r-ó- á-í- ó---', 'r--- á-ó- ----']},
+  pickmute: {a: ['K-í- k-ó- k-í- k-ó-', 'K-k- í-k- k-ó- k-í-', 'K-í- k-k- ó-k- í-k-', 'K-k- ó-k- í-k- ó-k-'], b: ['K-í- k-ó- k-í- ó---', 'K-k- í-k- ó--- í---', 'K-í- k-ó- r--- ----'],
+    a3: ['K-í- k-ó- k-í-', 'K-k- í-k- ó-k-', 'K-k- ó-k- í-k-'], b3: ['K-í- k-ó- í---', 'K-k- í--- ó---']},
+  pickfifth: {a: ['r-í- ó-í- ó-í- ó-í-|0000 0000 1000 0000', 'r-í- ó-ó- í-ó- í-ó-|0000 0010 0000 0010', 'r-í- ó-í- r-í- ó-í-|0000 0000 0000 1000', 'r-ó- í-ó- ó-í- ó-í-|0000 0000 1000 0000'], b: ['r-í- ó-ó- ó--- ----|0000 0010 0000 0000', 'r-í- ó-í- ó--- í---|0000 0000 1000 0000', 'r-í- ó--- r-í- ó---|0000 1000 0000 0000'],
+    a3: ['r-í- ó-í- ó-í-|0000 0000 1000', 'r-í- ó-ó- í-ó-|0000 0010 0000'], b3: ['r-í- ó-ó- ó---|0000 0010 0000', 'r-í- ó--- ----']}};
+/* the hand leans on the highest string it picks, once in each half of a bar (3/4: once in the bar): there the letter is a capital */
+const gLean = (x, n) => { const [a, z] = x.split('|'), l = [...a], at = l.map((c, i) => i).filter(i => l[i] !== ' '); for (let k = 0; k < at.length; k += n) { const q = at.slice(k, k + n).filter((_, j) => !z || z[at[k + j]] === '0'), c = 'óíéá'.split('').find(c => q.some(i => l[i] === c)); if (c) { const i = q.find(i => l[i] === c); l[i] = c.toUpperCase(); } } return l.join('') + (z == null ? '' : '|' + z); };
+GUITAR_STYLES.filter(s => s.pick).forEach(s => { const o = s.odd, G = GUITAR_PH[s.id]; Object.keys(s.m).forEach(m => { s.m[m] = s.m[m].map(x => gLean(x, {'4/4': 8, '3/4': 12}[m] || 6)); }); s.odd = (g, i) => gLean(o(g, i), g * 2); Object.keys(G).forEach(k => { G[k] = G[k].map(x => gLean(x, k.endsWith('3') ? 12 : 8)); }); });
 const GUITAR_CELL = {'8': ['K-k-'], '16': ['Kkkk'], gallop: ['K-kk'], trip: ['Kkk'], mixed: ['K-k-', 'K-kk', 'Kkkk', 'Kkk']}, GUITAR_NEXT = {'K-k-': 'K-kk', 'k-k-': 'K-kk', 'K-kk': 'Kkkk', 'Kkkk': 'K-kk', 'kkK-': 'Kkkk', 'Kkk': 'Kkkk', 'p-p-': 'p-pp', 'P-p-': 'P-pp', 'P-P-': 'P-PP'};
 // bar b of the phrase → its beats (nt: the notes of those beats, where the phrase has them)
 function guitarBar(st, P, b, beats, rnd) {
@@ -1611,9 +1664,13 @@ function guitarBar(st, P, b, beats, rnd) {
     let i = c.length - 1; while (i > 0 && !GUITAR_NEXT[c[i]]) i--;
     if (i > 0) c[i] = GUITAR_NEXT[c[i]]; else if (c[c.length - 1] === '----' && c[c.length - 2] === 'P---') c[c.length - 1] = 'P---';   // … or strikes its held chord again
   }
+  // the busy end of a picked style: a quick note between the two of a beat, on a string neither of them is on
+  if (st.pick && P.amt >= 0.7 && n) (n > 1 ? [1, c.length - 1] : [c.length - 1]).forEach(i => { const x = /^([ráéíók])-([áéíó])-$/i.exec(c[i]); if (x) c[i] = x[1] + ['í', 'é', 'ó'].find(q => q !== x[1].toLowerCase() && q !== x[2].toLowerCase()) + x[2] + '-'; });
   if (P.sub !== 'auto' && (st.fam === 'rock' || st.fam === 'metal')) c = c.map((x, i) => muted(x) && (!c[i + 1] || c[i + 1][0] !== '-') ? P.sub === 'mixed' ? GUITAR_CELL.mixed[Math.floor(rnd(n + half * 4, 30 + (i > 1 ? 1 : 0)) * 4) % 4] : GUITAR_CELL[P.sub][0] : x);
   if (nt[0]) c.nt = nt; return c;
 }
+const gPickShape = v => /^(auto|power|full)$/.test(v);   // the shapes a picked style can take: one or two notes cannot be picked one after another
+const gShapeOf = P => (GUITAR_STYLE[P.style] || {}).pick && !gPickShape(P.shape) ? 'auto' : P.shape;   // (the choice itself stays, for the next style)
 const GUITAR_SHAPE = [['auto', 'From the style'], ['power', 'Power chords'], ['octave', 'Octaves'], ['full', 'Full chords'], ['single', 'Single notes'], ['third', 'Thirds'], ['sixth', 'Sixths'], ['boogie', 'Blues shuffle (5–6)']];
 const GUITAR_MUTE = [['auto', 'From the style'], ['pm', 'Loose'], ['pmc', 'Tight'], ['dead', 'Dead']];
 const GUITAR_FILL = PIANO_FILL;
@@ -1630,7 +1687,8 @@ const GUITAR_DEFAULTS = {on: true, own: 1, move: 'auto', tech: 'auto', style: 'p
    C a muted note, M a muted chord, P chord, R low note, H top strings, T Y tremolo, X scratch, on the low note: S slid into, U hammer-on, D pull-off, Z pinch harmonic (capitals: accented) · - held · . rest
    What you paint yourself: tremolo I one note, B a power chord (Y: the older one note, each step struck by itself), E F the same two muted with the plugin's own muted tremolo (without one: as V W), V W muted with single strokes (T is what the styles write: one note with a plugin's own tremolo, else two);
    G slide, J hammer-on, L pull-off from the note before (S U D: from a neighbour in the key);
-   a muted note or chord with a palm mute of its own, whatever the Palm mute menu says: A Æ O the note loose, tight, dead, Q N Ø the chord (not k: the styles' own phrases use it) */
+   a muted note or chord with a palm mute of its own, whatever the Palm mute menu says: A Æ O the note loose, tight, dead, Q N Ø the chord (not k: the styles' own phrases use it);
+   Á É Í Ó one of the chord's four upper strings, from the lowest to the highest, picked and left to ring */
 /* (steps on a chord that is held or strong are 2 and 4, the chord's own third and fifth, or the octave: they fit under any chord of any song. 1 and 3 only pass by. Each bar begins on its chord's own note, except a held melody note that is a chord note) */
 /* ready-made riffs to start from (all written for ChordWorks): [name, the style that lends its feel and shapes, the time signature, bars: letters | steps of the key]. They follow the chords like any riff of your own */
 const GUITAR_READY = [
@@ -1668,19 +1726,29 @@ const GUITAR_READY = [
   ['Post-rock', [
     ['First light', 'postrock', '4/4', ['T--- ---- T--- ----|0000 0000 4000 0000', 'T--- ---- T--- T---|2000 0000 1000 2000']],
     ['Long horizon', 'postrock', '4/4', ['T--- ---- ---- T---|4000 0000 0000 2000', 'T--- ---- ---- ----', 'T--- ---- ---- T---|4000 0000 0000 7000', 'T--- ---- ---- ----|4000 0000 0000 0000']],
-    ['Tide', 'postrock', '6/8', ['T----- T-----|000000 200000', 'T----- T-----|400000 200000']]]]];
+    ['Tide', 'postrock', '6/8', ['T----- T-----|000000 200000', 'T----- T-----|400000 200000']]]],
+  ['Picked', [
+    ['Empty hall', 'pickintro', '4/4', ['r-é- í-ó- í-ó- é-í-', 'r-í- é-ó- í-é- r---']],
+    ['Cellar door', 'pickdark', '4/4', ['r-á- é-í- í-é- á-é-|0000 0010 0000 0000', 'r-á- é-í- é--- á---']],
+    ['Glass rain', 'pickflow', '4/4', ['réíó éíóí réíó éíóí', 'réíó éíóí réíó í---']],
+    ['Tall windows', 'pickfifth', '4/4', ['r-í- ó-í- ó-í- ó-í-|0000 0000 1000 0000', 'r-í- ó-ó- ó-í- ó---|0000 0010 0000 0000']],
+    ['Night bus', 'pickmute', '4/4', ['C-c- í-c- ó-c- í-c-', 'C-c- í-c- ó--- í---']],
+    ['Slow turn', 'pickintro', '3/4', ['r-é- í-ó- í-é-', 'r-í- é-ó- é---']],
+    ['Low lantern', 'pickdark', '6/8', ['r-á-é- í-é-á-|000000 100000', 'r-á-é- í-----']]]]];
 const guitarReady = meter => GUITAR_READY.map(([g, l]) => [g, l.filter(q => q[2] === meter).map(q => q[0])]).filter(x => x[1].length);
 const guitarReadyRiff = (name, meter) => { for (const [, l] of GUITAR_READY) for (const q of l) if (q[0] === name && q[2] === meter) { const w = q[3].map(x => x.split('|')), m = riffBarOf(meter); return riffNorm({from: q[1], bars: w.map(x => x[0]), nt: w.map(x => x[1] || ''), ...(m ? {m} : null)}); } return null; };
+// one string of a chord, left ringing: the number of its upper string, 1 the lowest of four, 4 the highest
+const RIFF_STRING = {Á: 1, É: 2, Í: 3, Ó: 4};
 const RIFF_PALM = {A: ['C', 'pm'], Æ: ['C', 'pmc'], O: ['C', 'dead'], Q: ['M', 'pm'], N: ['M', 'pmc'], Ø: ['M', 'dead']};
-const RIFF_KINDS = [['P', 'Chord'], ['C', 'Muted'], ['M', 'Muted chord'], ['R', 'Low note'], ['H', 'Top strings'], ['T', 'Tremolo'], ['X', 'Scratch'], ['S', 'Slide'], ['U', 'Hammer-on'], ['D', 'Pull-off'], ['Z', 'Squeal'], ['-', 'Hold'], ['.', 'Rest']], RIFF_LEN = [1, 2, 4, 8];
-const riffBeats = (bar, n) => { if (Array.isArray(n)) { const w = String(bar).split(' ').filter(Boolean); return riffFit(w, n, x => /^[PpCcMmRrHhTYXxSsUuDdZzBIVWEFGgJjLlAaÆæOoQqNnØø.-]+$/.test(x)).map((x, k) => x || (w.length ? '-' : '.').repeat(n[k])); } const l = String(bar).split(' ').filter(Boolean).slice(0, 4).map(x => /^[PpCcMmRrHhTYXxSsUuDdZzBIVWEFGgJjLlAaÆæOoQqNnØø.-]{3,4}$/.test(x) ? x : '----'); while (l.length < n) l.push(l.length ? '----' : '....'); return l; };
+const RIFF_KINDS = [['P', 'Chord'], ['C', 'Muted'], ['M', 'Muted chord'], ['R', 'Low note'], ['H', 'Top strings'], ['Á', 'One string'], ['T', 'Tremolo'], ['X', 'Scratch'], ['S', 'Slide'], ['U', 'Hammer-on'], ['D', 'Pull-off'], ['Z', 'Squeal'], ['-', 'Hold'], ['.', 'Rest']], RIFF_LEN = [1, 2, 4, 8];
+const riffBeats = (bar, n) => { if (Array.isArray(n)) { const w = String(bar).split(' ').filter(Boolean); return riffFit(w, n, x => /^[PpCcMmRrHhTYXxSsUuDdZzBIVWEFGgJjLlAaÆæOoQqNnØøÁáÉéÍíÓó.-]+$/.test(x)).map((x, k) => x || (w.length ? '-' : '.').repeat(n[k])); } const l = String(bar).split(' ').filter(Boolean).slice(0, 4).map(x => /^[PpCcMmRrHhTYXxSsUuDdZzBIVWEFGgJjLlAaÆæOoQqNnØøÁáÉéÍíÓó.-]{3,4}$/.test(x) ? x : '----'); while (l.length < n) l.push(l.length ? '----' : '....'); return l; };
 /* nt, beside bars: which note a step plays, in steps of the key from the chord's own: 0 its own, 1 to 9 and A B C up to twelve up, a to g one to seven down. The same steps and a half tone more: h to n, q to z, D E F.
    Only where something is struck, and left out while every step is 0. As a number a half tone more is .5 (4.5: four steps up and a sharp).
    wide: the numbers were set by hand, so every note goes to the string where it has room; without it (what a style wrote, older riffs) a note stays on its string and jumps an octave where that ends */
 const RIFF_NOTES = 'gfedcba0123456789ABC', RIFF_SHARP = 'nmlkjihqrstuvwxyzDEF', RIFF_LOW = -7, RIFF_TOP = 12, riffStep = c => { const a = c ? RIFF_NOTES.indexOf(c) : -1, b = c ? RIFF_SHARP.indexOf(c) : -1; return a >= 0 ? a + RIFF_LOW : b >= 0 ? b + RIFF_LOW + 0.5 : 0; };
-const riffNoteChar = m => { const n = Math.floor(m); return (m > n ? RIFF_SHARP : RIFF_NOTES)[n - RIFF_LOW] || '0'; }, riffIsNote = c => RIFF_NOTES.includes(c) || RIFF_SHARP.includes(c), riffPitched = c => /^[PpCcMmRrTYSsUuDdZzBIVWEFGgJjLlAaÆæOoQqNnØø]$/.test(c);
+const riffNoteChar = m => { const n = Math.floor(m); return (m > n ? RIFF_SHARP : RIFF_NOTES)[n - RIFF_LOW] || '0'; }, riffIsNote = c => RIFF_NOTES.includes(c) || RIFF_SHARP.includes(c), riffPitched = c => /^[PpCcMmRrTYSsUuDdZzBIVWEFGgJjLlAaÆæOoQqNnØøÁáÉéÍíÓó]$/.test(c);
 // the kind a letter belongs to on the page and for whoever plays along: T for all tremolos, S U D for all slides, hammer-ons and pull-offs
-const riffKind = c => ({Y: 'T', I: 'T', B: 'T', V: 'T', W: 'T', E: 'T', F: 'T', G: 'S', J: 'U', L: 'D', A: 'C', Æ: 'C', O: 'C', Q: 'M', N: 'M', Ø: 'M'})[c.toUpperCase()] || c.toUpperCase();
+const riffKind = c => ({Y: 'T', I: 'T', B: 'T', V: 'T', W: 'T', E: 'T', F: 'T', G: 'S', J: 'U', L: 'D', A: 'C', Æ: 'C', O: 'C', Q: 'M', N: 'M', Ø: 'M', É: 'Á', Í: 'Á', Ó: 'Á'})[c.toUpperCase()] || c.toUpperCase();
 const riffNotes = (bar, nt, n) => { const l = typeof nt === 'string' ? nt.split(' ') : []; return riffBeats(bar, n || 3).map((b, k) => [...b].map((c, i) => riffPitched(c) && l[k] && l[k].length === b.length && riffIsNote(l[k][i]) ? l[k][i] : '0').join('')); };
 const riffWith = (o, nt) => { const l = o.bars.map((b, i) => riffNotes(b, Array.isArray(nt) ? nt[i] : null, riffShape(o)).join(' ')), w = o.wide; delete o.wide; if (l.some(x => /[^0 ]/.test(x))) o.nt = l; else delete o.nt; if (o.nt && (w || l.some(x => /[^0-5ab ]/.test(x)))) o.wide = 1; return o; };   // (wide always after nt: the same riff is the same text, however often it is read)
 function riffNorm(q) {
@@ -1694,7 +1762,7 @@ const riffNoteSet = (q, bar, beat, i, m) => { const o = riffNorm(q); if (!o || !
 const riffNoteAt = (q, bar, beat, i) => { const o = riffNorm(q); return o && o.bars[bar] ? riffStep((riffNotes(o.bars[bar], o.nt && o.nt[bar], riffShape(o))[beat] || '')[i]) : 0; };
 const riffNote = (q, bar, beat, i, up) => { const m = riffNoteAt(q, bar, beat, i), to = m + (up ? 1 : -1); return riffNoteSet(q, bar, beat, i, to < RIFF_LOW || to >= RIFF_TOP + 1 ? m : to); };
 // one step · 16ths ↔ triplet in one beat (K-kk ↔ kkk) · the length (longer: the riff repeats) · one bar onto the others
-const riffSet = (q, bar, beat, i, c, n) => riffPut(q, bar, l => { const b = l[beat]; if (b && i >= 0 && i < b.length && /^[PpCcMmRrHhTYXxSsUuDdZzBIVWEFGgJjLlAaÆæOoQqNnØø.-]$/.test(c)) l[beat] = b.slice(0, i) + c + b.slice(i + 1); return l; }, n);
+const riffSet = (q, bar, beat, i, c, n) => riffPut(q, bar, l => { const b = l[beat]; if (b && i >= 0 && i < b.length && /^[PpCcMmRrHhTYXxSsUuDdZzBIVWEFGgJjLlAaÆæOoQqNnØøÁáÉéÍíÓó.-]$/.test(c)) l[beat] = b.slice(0, i) + c + b.slice(i + 1); return l; }, n);
 const riffTrip = (q, bar, beat, n) => { const was = riffNorm(q), sh = riffShape(was); if (sh && sh[beat] !== 4) return was; const w = was && was.nt && was.bars[bar] ? riffNotes(was.bars[bar], was.nt[bar], sh) : null, b0 = w && riffBeats(was.bars[bar], sh || 3)[beat], on = c => c !== '-' && c !== '.'; const res = riffPut(q, bar, l => { const b = l[beat], hit = on;
   if (b && b.length === 4) l[beat] = b[0] + (hit(b[1]) || !hit(b[2]) ? b[1] : b[2]) + (hit(b[3]) || !hit(b[2]) || !hit(b[1]) ? b[3] : b[2]); else if (b) l[beat] = b[0] + (b[0] === '.' ? '.' : '-') + b[1] + b[2];
   return l; }, n);
@@ -1756,14 +1824,29 @@ function gLocksNorm(L) {
     out[+b] = {r, ...(/[^0 ]/.test(nt) ? {nt} : null), s: Number.isFinite(q.s) ? Math.floor(Math.abs(q.s)) % 1e9 || 1 : 1}; });
   return Object.keys(out).length ? out : null;
 }
-const GUITAR_HARM = [['', 'Off'], ['3', 'In thirds'], ['6', 'In sixths']];   // the second guitar (gHarmony)
+// the second guitar: the riff in harmony (gHarmony), or a part of its own (gSecond): what suits the first one, long chords, picked chords, or any style ('s:' and its id)
+const GUITAR_HARM = [['', 'Off'], ['3', 'In thirds'], ['5', 'In fifths'], ['6', 'In sixths'], ['8', 'An octave up'], ['auto', 'Fits the first guitar'], ['long', 'Long chords'], ['pick', 'Picked chords']];
+const gHarmOwn = h => !!h && !/^[3568]$/.test(h), gHarmIs = h => typeof h === 'string' && !!h && (GUITAR_HARM.some(x => x[0] === h) || h.startsWith('s:') && h !== 's:pattern' && !!GUITAR_STYLE[h.slice(2)]);
+/* what a second player does beside each style, the best first: over chugs the chords ring, over ringing chords something moves, beside strumming single strings, beside a line chords (and the other way round) */
+const GUITAR_WITH = {rock8: ['long', 's:indieoct'], open8: ['s:indieoct', 'pick'], punk: ['s:indieoct', 'long'], arena: ['pick', 's:indieoct'], stabs: ['long', 's:indieoct'], verse: ['long', 'pick'], trem: ['long', 's:indieoct'], tremline: ['long', 's:chug8'], break: ['s:postrock', 'long'], break2: ['s:postrock', 'long'],
+  strum: ['pick', 's:indieoct'], ballad: ['long', 'pick'], pattern: ['pick', 'long'], funk16: ['s:funkline', 's:soul3'], funkline: ['s:funk16', 's:soul'], soul: ['s:funkline', 's:soul3'], soul3: ['s:soul', 's:funkline'], skank: ['s:funkline', 'pick'], indie8: ['s:indieoct', 'pick'], indieoct: ['s:indie8', 'long'], popmute: ['pick', 's:indieoct'],
+  shuffle: ['s:slowblues', 's:soul3'], slowblues: ['s:shuffle', 's:soul3'], country: ['s:country6', 'pick'], country6: ['s:country', 's:strum'], postrock: ['long', 'pick'],
+  pickintro: ['long', 's:postrock'], pickdark: ['s:postrock', 'long'], pickflow: ['long', 's:indieoct'], pickfolk: ['s:strum', 'long'], pickmute: ['long', 's:indieoct'], pickfifth: ['s:postrock', 'long']};
+const gSeed2 = P => Number.isFinite(P.hseed) ? Math.floor(Math.abs(P.hseed)) % 1e9 || 1 : 1;
+// the part the second guitar plays: long, pick or s:… ('' where it plays in harmony). A riff of your own that is mostly muted is accompanied like a chugging style
+function gHarmPart(P) {
+  if (!P || !gHarmOwn(P.harm)) return ''; if (P.harm !== 'auto') return P.harm; let l = GUITAR_WITH[P.style] || ['long', 's:postrock'];
+  if (P.src === 'riff' && P.riff) { const s = P.riff.bars.join('').replace(/[^A-Za-zÀ-ÿ]/g, ''), n = (s.match(/[CMXN]/gi) || []).length; if (s && n * 2 > s.length && (GUITAR_STYLE[P.style] || {}).fam !== 'clean') l = ['long', 's:postrock']; }
+  return l[(gSeed2(P) - 1) % l.length];
+}
+const gHarmName = P => { const h = gHarmPart(P) || P && P.harm || ''; return h.startsWith('s:') ? GUITAR_STYLE[h.slice(2)].name : (GUITAR_HARM.find(x => x[0] === h) || ['', ''])[1]; };
 function guitarNorm(P, meter) {   // meter: which riff of your own counts, that for 4/4 and 3/4 without it
   if (!P || typeof P !== 'object' || !P.on) return null;
   const has = (l, v) => l.some(x => x[0] === v) ? v : 'auto', a = typeof P.amt === 'number' && Number.isFinite(P.amt) ? P.amt : GUITAR_DEFAULTS.amt;
   const locks = gLocksNorm(P.locks), riff = riffNorm(riffIn(P, meter)), mine = riff && P.src === 'riff', by = mine ? riff : P.src === 'riff' ? riffNorm(P.riff) : null;   // your own riff brings its style along, also where only the style plays
   return Object.assign({on: true, style: by ? by.from : typeof P.style === 'string' && GUITAR_STYLE[P.style] ? P.style : 'pattern', shape: has(GUITAR_SHAPE, P.shape), mute: has(GUITAR_MUTE, P.mute), fill: has(GUITAR_FILL, P.fill),
     pos: has(GUITAR_POS, P.pos), ped: has(GUITAR_PED, P.ped), sub: has(GUITAR_SUB, P.sub), pick: has(GUITAR_PICK, P.pick), move: has(GUITAR_MOVE, P.move), tech: has(GUITAR_TECH, P.tech), amt: Math.max(0, Math.min(1, a)), seed: Number.isFinite(P.seed) ? Math.floor(Math.abs(P.seed)) % 1e9 || 1 : 1}, riff ? {src: mine ? 'riff' : 'style', riff} : null, locks ? {locks} : null,
-    P.play === false ? {play: false} : null, GUITAR_HARM.some(x => x[0] === P.harm && P.harm) ? {harm: P.harm} : null, ...[['gate', 0, 1], ['strum', 0, 200], ['accent', 0, 1]].map(([k, lo, hi]) => Number.isFinite(P[k]) ? {[k]: Math.max(lo, Math.min(hi, P[k]))} : null));   // its own Gate, Strum and Accents; without them it takes the chords'
+    P.play === false ? {play: false} : null, gHarmIs(P.harm) ? Object.assign({harm: P.harm}, gHarmOwn(P.harm) ? {hseed: gSeed2(P)} : null) : null, ...[['gate', 0, 1], ['strum', 0, 200], ['accent', 0, 1]].map(([k, lo, hi]) => Number.isFinite(P[k]) ? {[k]: Math.max(lo, Math.min(hi, P[k]))} : null));   // its own Gate, Strum and Accents; without them it takes the chords'
 }
 /* ---- tags: str 1 (high) … 6 (low), 7, and 8 written as 0 (three bits; every tagged note has a string) · dir 1 down, 2 up · cp 0 single note, 1 a chord strummed string by string (each gets its string key), 2 a chord sent together */
 const GTR_ARTS = ['open', 'pm', 'pmc', 'dead', 'trem', 'hammer', 'pull', 'slide', 'pinch', 'tremm'];
@@ -1851,7 +1934,7 @@ function gLead(ch, open, [lo, hi]) {
 }
 function gPlan(slots, o) {
   const cks = slots.map((sl, i) => { const c = sl.ch; return [c.root, c.t, c.bass, c.poly, c.custom, o.custom && o.custom[i], o.keys && o.keys[i] ? o.keys[i].root : null]; });
-  const sig = JSON.stringify([cks, o.tuning, o.shape, o.pos, o.high, o.lead || 0, o.after ? [o.after.root, o.after.t, o.after.bass, o.after.poly, o.after.custom] : null]);
+  const sig = JSON.stringify([cks, o.tuning, o.shape, o.pos, o.near || 0, o.high, o.lead || 0, o.after ? [o.after.root, o.after.t, o.after.bass, o.after.poly, o.after.custom] : null]);
   const old = gPlans.get(sig); if (old) return old;
   const open = GTR_OPEN(o.tuning), m12 = _RE.mod12, top = o.pos === 'high' ? 15 : 12, two = !!GTR_TWO[o.shape], target = o.pos === 'mid' ? 5 : o.pos === 'high' ? 9 : o.high || two && o.pos !== 'low' ? 5 : 1, memo = {};
   const cands = (ch, custom) => {
@@ -1859,10 +1942,10 @@ function gPlan(slots, o) {
     let c = o.lead ? gLead(ch, open, o.lead) : o.shape === 'full' ? gFull(ch, open, top, o.high, custom) : two ? gTwo(ch, open, o.shape, top) : o.shape === 'boogie' ? gPower(Object.assign({}, ch, {bass: null}), open, 'power', top).filter(x => x.notes.length > 1 && x.notes[1].f < 15).map(x => Object.assign(gShape(x.notes.slice(0, 2)), {cost: 0})) : gPower(ch, open, o.shape, top);
     if (!c.length && custom) c = gFull(ch, open, top, o.high, null);
     if (!c.length) c = gPower(ch, open, 'power', top);
-    c.forEach(x => { if (!o.lead) x.cost += 0.6 * Math.abs((x.pos || 1) - target); });
+    c.forEach(x => { if (!o.lead) x.cost += 0.6 * Math.abs((x.pos || 1) - target); if (o.near) x.cost += (x.notes.some(n => !n.f) || (x.pos || 1) < 3 ? 8 : 0) + Math.max(0, Math.max(...x.notes.map(n => n.p)) - 71) * 1.5; });   // (near: beside a first guitar in open position. Shapes of its own above it, but not up where the strings get thin)
     return (memo[k] = c.sort((a, b) => a.cost - b.cost).slice(0, 6));
   };
-  const C = slots.map((sl, i) => cands(sl.ch, o.custom && o.custom[i] || null)), move = (a, b) => (a.pos && b.pos ? Math.abs(a.pos - b.pos) : 0) + 0.5 * Math.abs(a.notes[0].s - b.notes[0].s);
+  const C = slots.map((sl, i) => { const l = cands(sl.ch, o.custom && o.custom[i] || null), q = o.near && o.near[i]; return q ? l.map(x => Object.assign({}, x, {cost: x.cost + 2 * x.notes.filter(n => q.includes(n.p)).length + (o.shape === 'full' ? 3 * Math.max(0, 5 - x.notes.length) : 0)})) : l; }), move = (a, b) => (a.pos && b.pos ? Math.abs(a.pos - b.pos) : 0) + 0.5 * Math.abs(a.notes[0].s - b.notes[0].s);
   const back = o.after ? cands(o.after, null)[0] : null; let best = null;
   C[0].forEach((first, k0) => {   // solved once for each way to begin, because the loop has to come back to it
     let cost = C[0].map((x, k) => k === k0 ? x.cost : Infinity); const from = [];
@@ -1895,8 +1978,8 @@ function gThen(slots, R, P, plan) {
   return Object.assign({}, gPlanOf([{ch: a, beats: 4}], null, Object.assign({}, R, {_after: null, _keys: null}), P)[0], {ped: plan[0].ped});
 }
 const gCustom = v => v && v.custom && v.notes && v.notes.length ? v.notes : null;
-const gPlanOf = (slots, voicings, R, P) => { const st = GUITAR_STYLE[P.style], shape = P.shape !== 'auto' ? P.shape : st.shape === 'high' ? 'full' : st.shape;
-  return gPlan(slots, {tuning: (R._gtr && R._gtr.tuning) || 'std', shape, high: P.shape === 'auto' && st.shape === 'high', pos: P.pos, lead: P.shape === 'auto' && P.pos === 'auto' && st.lead || null, keys: R._keys || null, after: R._after || null, custom: voicings && shape === 'full' ? voicings.map(gCustom) : null}); };
+const gPlanOf = (slots, voicings, R, P) => { const st = GUITAR_STYLE[P.style], want = gShapeOf(P), shape = want !== 'auto' ? want : st.shape === 'high' ? 'full' : st.shape;
+  return gPlan(slots, {tuning: (R._gtr && R._gtr.tuning) || 'std', shape, high: want === 'auto' && st.shape === 'high', pos: P.pos, near: P.pos === 'mid' && R._near || null, lead: want === 'auto' && P.pos === 'auto' && st.lead || null, keys: R._keys || null, after: R._after || null, custom: voicings && shape === 'full' ? voicings.map(gCustom) : null}); };
 
 /* the ending of a song entry's last pass (R._gend 'stop' or 'walk'): what the guitar plays in the last half bar, whatever its style or riff
    stop: one chord, then silence. walk: 8ths through the key into the next chord, as power chords where the guitar plays those, else as single low notes. Up from below when that chord lies higher, else down to it; down too over a chord whose third is not in the key (the V7 of a minor key: a D would rub against its D sharp) */
@@ -1945,7 +2028,7 @@ function guitarSetup(slots, voicings, R, bpm, vel) {
   let sum = 0; const ends = slots.map(sl => (sum += sl.beats));
   const plan = G.plan || gPlanOf(slots, voicings, R, P);
   const chord = P.ped === 'chord' || P.ped === 'auto' && st.chug !== 'pedal';
-  const kind = P.shape !== 'auto' ? P.shape : st.shape, hand = !!G.auto && (st.fam === 'clean' || !st.fam) && kind !== 'power' && kind !== 'octave' && kind !== 'boogie';   // hand: full chords as one stroke, the plugin finds the strings
+  const kind = gShapeOf(P) !== 'auto' ? P.shape : st.shape, hand = !!G.auto && (st.fam === 'clean' || !st.fam) && kind !== 'power' && kind !== 'octave' && kind !== 'boogie';   // hand: full chords as one stroke, the plugin finds the strings
   const out = {P, st, meter, mt, rnd, str, nt, lk, lkAt, ph, riff, hand, boogie: kind === 'boogie', power: kind === 'power', auto: !!G.auto, R: Object.assign({}, R, ...['gate', 'strum', 'accent'].map(k => P[k] != null ? {[k]: P[k]} : null)), vel, bpm: bpm || 120, ms, gap: ms(G.gap), lead: ms(G.lead), trem: !!G.trem, tremm: !!G.tremm, lowPow: !!G.lowPow, wide: riff ? !!P.riff.wide : P.move === 'dark' || P.style === 'tremline' || !!st.wide || Object.values(P.locks || {}).some(q => /[^0-5ab ]/.test(q.nt || '')), far: riff ? !!P.riff.wide : P.move === 'dark' || !!st.wide || Object.values(P.locks || {}).some(q => /[^0-5ab ]/.test(q.nt || '')) /* (Darker steps down too: counted as a riff of your own counts them, so its copy is the same over a borrowed chord) */, prev: null, open: GTR_OPEN(G.tuning), deep: GTR_DEEP(G.tuning), plan, then: gThen(slots, R, P, plan), chord, mute: P.mute !== 'auto' ? P.mute : st.mute || 'pm',
     keyOf: i => (R._keys && R._keys[i]) || null, slotEnd: i => ends[i]};
   if (R._gend) out.gend = gEnding(slots, R, out); return out;
@@ -2066,6 +2149,20 @@ function gAlt(i, sl, H, X) {
   const m = [-3, -3.5, -2.5, 4, 3.5, 4.5].find(q => { const p = o.p + gStep(i, sl, X, o.p, q, true); return m12(p) === want && p >= X.open[0] && Math.abs(p - o.p) < 12; });
   if (m) H.filter(h => /r/i.test(h.c)).forEach((h, k) => { if (k % 2) h.m = m; });
 }
+/* one string of a chord (Á É Í Ó): counted from the highest, so a chord with fewer strings loses the low ones (low: there its low note comes back instead, for a style that keeps returning to one string). Under thirds and sixths the two notes themselves */
+const gStrN = c => c ? RIFF_STRING[c.toUpperCase()] || 0 : 0;
+// (inner: a second guitar whose style reaches for the highest string picks on the middle ones and leaves the thinnest alone, where the chord has enough others)
+function gStringOf(sh, c, low, inner) { const up = sh.notes.slice(1), l = sh.two ? sh.notes : up.length ? (inner && up.length > 3 ? up.slice(0, -1) : up).slice(-4) : sh.notes; const k = gStrN(c) - 5 + l.length; return k < 0 && low && !sh.two ? sh.notes[0] : l[Math.max(0, k)]; }
+// … moved so many steps of the key, on its string while that has room
+function gString(i, sl, X, c, m) {
+  const q = gStringOf(X.plan[i], c, X.st.rub, X.R._inner); if (!m) return q; const k = gStep(i, sl, X, q.p, m), f = q.f + k; if (f >= 0 && f <= 17) return {s: q.s, f, p: q.p + k};
+  let p = q.p + k; while (p > X.open[5] + 17) p -= 12; while (p < X.open[0]) p += 12; return gPlace(p, X.plan[i].pos, X.open, q.s) || q;
+}
+// a style's own step on a string: only where the hand reaches it. Not a half tone, which would rub against the note it left (unless the style wants that): then the next step, if that is a note of the chord
+function gStrStep(i, sl, X, c, m) {
+  const q = gStringOf(X.plan[i], c, X.st.rub, X.R._inner), pos = Math.max(1, X.plan[i].pos || 1), k = m => gStep(i, sl, X, q.p, m), ok = m => q.f + k(m) >= 0 && q.f + k(m) <= Math.min(17, pos + 4) && Math.abs(k(m)) < 5 && !X.plan[i].notes.some(n => n.s !== q.s && (n.p === q.p + k(m) || !X.st.rub && /^(1|11)$/.test(_RE.mod12(n.p - q.p - k(m)))));   // (nor onto the note of the next string, nor a half tone or a major seventh from a string that rings: B over the C of A minor)
+  const C = _RE.chordPcs(sl.ch); return [m, m + 1].find((x, j) => ok(x) && (X.st.rub || k(x) !== 1) && (!j || C.includes(_RE.mod12(q.p + k(x))))) || 0;
+}
 // one chord slot → {upper, bass, hits}, like slotRhythm
 function guitarSlot(i, sl, t0, X, slots) {
   const {P, st, mt, R, open} = X, rnd = X.lk ? (pos, salt) => { const q = X.lk(Math.floor(pos / 2)); return X.rnd(pos, salt, q && q.s); } : X.rnd, sh = X.plan[i], end = t0 + sl.beats, up = [], hits = [], strokes = []; let cur = null; const human = R.human || 0, acc = (R.accent == null ? 0.6 : R.accent) / 0.6, own = !!sl.rh || P.style === 'pattern';
@@ -2081,24 +2178,26 @@ function guitarSlot(i, sl, t0, X, slots) {
   const n = Math.max(1, Math.round(sl.beats / step)), g0 = Math.round(t0 / step), chop = !!st.chop && !own;
   const mine = X.riff && !own;   // your own riff plays as it is written: only a note held into a new chord is struck again there
   for (let s = 0; s < n; s++) {
-    let c = at(g0 + s), forced = false; const m = X.nt && !own && (mine || s > 0 && moves) ? X.nt(g0 + s) : 0;
+    let c = at(g0 + s), forced = false; const m = X.nt && !own && (mine || s > 0 && (moves || st.pick && gStrN(c))) ? X.nt(g0 + s) : 0;
     if (mine) { if (s === 0 && c === '-') { let q = (g0 || Math.round(X.slotEnd(slots.length - 1) / step)) - 1; while (q >= 0 && at(q) === '-') q--; c = q >= 0 ? at(q) : '.'; c = /[SUDZGJL]/.test(c) ? 'R' : /[sudzgjl]/.test(c) ? 'r' : c; } }   // (a slide or a squeal held into a new chord: its low note, plain)   // (the first chord: held over from the end of the loop)
+    else if (s === 0 && st.pick && !own && !/[PpRrCcHh]/.test(c)) { forced = !on(c); c = n * step < 1 - 1e-6 ? 'p' : st.mut ? 'c' : 'r'; }   // (a picked chord begins with its low note; a very short one is struck)
     else if (s === 0 && !on(c)) { let k = 1; while (k < n && !on(at(g0 + k))) k++; if (c === '-' || k >= n || !chop && !own) { c = st.id === 'tremline' && !own ? 'T' : 'P'; forced = true; } }   // a new chord is struck where it begins (in a tremolo line: picked on)
     else if (s === 0 && !own && st.id === 'funk16' && /x/i.test(c)) c = 'P';   // … and with the chord, not with a scratch
     if (!on(c)) continue;
     let k = 1; while (s + k < n && (forced ? !on(at(g0 + s + k)) : at(g0 + s + k) === '-')) k++;
     H.push({t: t0 + s * step, d: Math.min(k * step, end - t0 - s * step), c, g: g0 + s, m});
-    if (sl.beats < 1 - 1e-6 && !mine) break;   // a very short chord: its first hit
+    if (sl.beats < 1 - 1e-6 && !mine) { if (st.pick && !own) H[H.length - 1].d = end - t0 - s * step; break; }   // a very short chord: its first hit (a picked one is held to its end)
   }
   // a plugin's tremolo wants one long note (Odin x Ari is silent on a note repeated under its key): the same tremolo painted on step after step is one
   if (mine) H = H.reduce((l, h) => { const p = l[l.length - 1]; if (p && p.c === h.c && p.m === h.m && Math.abs(p.t + p.d - h.t) < 1e-6 && (/[IB]/.test(h.c) && X.trem || /[EF]/.test(h.c) && X.tremm)) p.d += h.d; else l.push(h); return l; }, []);
-  if (mine) H.forEach(h => { let q = Math.round((h.t + h.d) / step); h.rest = q < g0 + n && at(q) === '.'; if (st.ring) { while (q < g0 + n && at(q) !== '.' && !(P.riff.m && /[CMAÆOQNØ]/i.test(at(q)))) q++; h.cut = Math.min(end, q * step); } });   // a rest ends what rings
-  else if (ph && H.length && !H.some(h => /[PpMmTYHhRr]/.test(h.c))) {   // a bar of chugs only: on the chord's own root it says enough; over a pedal the chord rings for a beat first
+  if (mine) H.forEach(h => { let q = Math.round((h.t + h.d) / step); h.rest = q < g0 + n && at(q) === '.'; if (st.ring || gStrN(h.c)) { while (q < g0 + n && at(q) !== '.' && !(P.riff.m && /[CMAÆOQNØ]/i.test(at(q)))) q++; h.cut = Math.min(end, q * step); } });   // a rest ends what rings
+  else if (ph && H.length && !H.some(h => /[PpMmTYHhRr]/.test(h.c) || gStrN(h.c))) {   // a bar of chugs only: on the chord's own root it says enough; over a pedal the chord rings for a beat first
     if (!X.chord && sl.beats >= 2) { H = H.filter(h => h.t >= t0 + 1 - 1e-6); H.unshift({t: t0, d: (H.length ? H[0].t : end) - t0, c: 'P', g: g0}); }
     else if (!X.chord) H = [{t: t0, d: end - t0, c: 'P', g: g0}];
-  } else if (H.length && !H.some(h => /[PpMmTHhRr]/.test(h.c))) { const h = H.find(q => !/[Xx]/.test(q.c)) || H[0]; h.c = /[cx]/.test(h.c) ? 'M' : 'P'; }   // every chord is heard at least once
+  } else if (H.length && !H.some(h => /[PpMmTHhRr]/.test(h.c) || gStrN(h.c))) { const h = H.find(q => !/[Xx]/.test(q.c)) || H[0]; h.c = /[cx]/.test(h.c) ? 'M' : 'P'; }   // every chord is heard at least once
   { const lim = end - (i + 1 < slots.length ? Math.max(0, +R.push || 0) : 0);   // … also when Push cuts its last hits off
     if (!mine && lim > t0 + 0.2 && H.length && !H.some(h => h.t < lim - 0.1)) H.unshift({t: t0, d: Math.min(H[0].t - t0, 0.5), c: 'P', g: g0}); }
+  if (st.pick && !mine && !own) H.forEach(h => { if (h.m && gStrN(h.c)) h.m = R._home ? 0 : gStrStep(i, sl, X, h.c, h.m); });   // (_home: a second guitar leaves the steps to the first)
   if (st.id === 'tremline' && !mine && !own) gLine(i, sl, t0, H, X, slots);
   else if (ph && !mine && P.move !== 'off' && P.amt >= 0.15 && (st.fam === 'rock' || st.fam === 'metal')) gMove(i, sl, t0, H, X, slots);
   if (ph && !mine && P.tech !== 'off' && P.amt >= 0.15 && (st.fam === 'rock' || st.fam === 'metal') && !/^(trem|tremline|arena)$/.test(st.id)) gTech(i, sl, t0, H, X, slots);
@@ -2132,7 +2231,7 @@ function guitarSlot(i, sl, t0, X, slots) {
   H.forEach(h => { if (h.to == null) return; const ns = h.c === 'P' ? gPowish(sh.notes) ? sh.notes : [deep[0], {s: deep[0].s - 1, f: deep[0].f, p: deep[0].p + 7}] : deep.slice(0, 1); h.ns = gFarTo(sh.pos, open, X.deep, ns, h.to); });
   // the hits as data, for a copy of the riff
   const copy = () => {
-  if (!X.ph && st.ring) H.forEach((h, k) => { if (/[PRHTY]/i.test(h.c)) h.d = Math.min(h.cut || end, k + 1 < H.length ? H[k + 1].t : end) - h.t; });   // (what rings on over a rest is held: in a riff of your own a rest ends it)
+  if (!X.ph && st.ring) H.forEach((h, k) => { if (/[PRHTY]/i.test(h.c) || gStrN(h.c)) h.d = Math.min(h.cut || end, k + 1 < H.length ? H[k + 1].t : end) - h.t; });   // (what rings on over a rest is held: in a riff of your own a rest ends it)
   if (X.cap && !X.capAll) H.forEach(h => { if (h.n) { const c = h.c === 'n' ? 'c' : 'r', o = (home(c) || deep[0]).p, l = []; for (let m = RIFF_LOW; m <= RIFF_TOP; m++) l.push(m, m + 0.5); const off = q => Math.abs(o + gStep(i, sl, X, o, q, true) - h.n.p); h.c = c; h.m = l.reduce((a, q) => off(q) < off(a) ? q : a, 0); X.capFar = true; return; }   // (under a chord from outside the key a few notes have no number: the nearest)
     const w = powLow && isPow(h.c) ? powTo(h.c, h.m, sh.notes)[0] : sunkTo(h.c, h.m); if (!w) { if (lowLine && /t/i.test(h.c)) h.c = h.c === 'T' ? 'Y' : 'y'; return; }   // as a riff of your own the same notes are written down: so many steps below the chord's
     const o = (home(h.c) || deep[0]).p, to = w.p, l = []; for (let m = RIFF_LOW; m <= RIFF_TOP; m++) l.push(m); for (let m = RIFF_LOW; m < RIFF_TOP; m++) l.push(m + 0.5);
@@ -2152,7 +2251,7 @@ function guitarSlot(i, sl, t0, X, slots) {
     if (!ends && b % 4 !== 3 || a < t0 + 1 - 1e-6 || a < b * mt.bar + mt.bar / 2 - 1e-6 || rnd(posOf(b * mt.bar), 13) >= fp) continue;
     const heavy = st.fam === 'metal', x = rnd(posOf(b * mt.bar), 12), run = heavy && x < 0.5 ? gRun(i, sl, X, !ends, 4) : st.fam === 'clean' || !st.fam ? gRun(i, sl, X, !ends, 2) : null; let f;
     if (run && heavy && lineLow && low && gSink(low, sh.pos, open, X.deep) && run.every(q => q.p - 12 >= Math.min(...X.deep))) run.forEach((q, k) => { run[k] = gPlace(q.p - 12, sh.pos, open, 6, X.deep) || q; });   // (the run goes with the line it comes from)
-    if (run) f = run.map((q, k) => ({t: a + k / run.length, d: 1 / run.length, c: heavy ? 'n' : 'N', n: q}));
+    if (run) f = run.map((q, k) => ({t: a + k / run.length, d: 1 / run.length, c: heavy ? 'n' : 'N', n: q, ...(st.pick ? {cut: a + (k + 1) / run.length} : null)}));
     else if (st.fam === 'clean' || !st.fam) continue;
     else if (heavy || x < 0.5) f = [0, 1, 2, 3].map(k => ({t: a + k * 0.25, d: 0.25, c: heavy ? 'c' : 'm', add: k * 4 - 4}));
     else f = [[0, 0.5], [0.5, 0.25], [0.75, 0.25]].map(([t, d]) => ({t: a + t, d, c: 'm', add: t * 8}));
@@ -2172,7 +2271,7 @@ function guitarSlot(i, sl, t0, X, slots) {
     if (turns > 1) for (let k = a; k < z; k++) H[k].dn = false;   // never back and forth inside a run
     a = z; }
   H.forEach((h, k) => {
-    const C0 = h.c.toUpperCase(), link = /[GJL]/.test(C0), C = /[IVE]/.test(C0) ? 'Y' : link || /[BWF]/.test(C0) ? riffKind(C0) : C0, big = h.c === C0 && C !== 'N', nx = H[k + 1], room = (nx ? nx.t + swing(nx.t) : end) - h.t - swing(h.t);
+    const sN = gStrN(h.c), C0 = h.c.toUpperCase(), link = /[GJL]/.test(C0), C = /[IVE]/.test(C0) ? 'Y' : link || /[BWF]/.test(C0) ? riffKind(C0) : C0, big = h.c === C0 && C !== 'N', nx = H[k + 1], room = (nx ? nx.t + swing(nx.t) : end) - h.t - swing(h.t);
     // the picking hand: down on the 8ths and up on the 16ths between; a strummed part with nothing between the 8ths moves in 8ths (down on the beat, up on the "and")
     const trip = ph && Math.abs(h.t * 4 - Math.round(h.t * 4)) > 1e-6, odd = (trip ? Math.round(h.t * 3) % 3 : step === 0.25 || ph ? Math.round(h.t * 4) % 2 : h.g % (step === 1 / 3 ? 3 : 2)) === 1, pv = H[k - 1];
     const gapB = pv ? h.t - pv.t : 9, eighthUp = Math.round(h.t * 4) % 4 === 2, riff = !own && st.fam !== 'clean';
@@ -2182,7 +2281,7 @@ function guitarSlot(i, sl, t0, X, slots) {
     const vj = q => (rnd(posOf(h.t), 40 + q) * 2 - 1) * human * 14;
     let t = Math.max(t0, h.t + swing(h.t) + (rnd(posOf(h.t), 11) * 2 - 1) * human * 0.03);
     if (st.id === 'funk16' && !own && odd && h.t > t0 + 0.1) t += X.ms(9);   // (measured: the sixteenths between come about 10 ms late)
-    hits.push(h.t + swing(h.t)); if (R._riff) strokes.push(cur = {t: h.t + swing(h.t), slot: i, c: C, acc: big, m: h.m || 0, ped: C === 'C' && !X.chord, link});
+    hits.push(h.t + swing(h.t)); if (R._riff) strokes.push(cur = {t: h.t + swing(h.t), slot: i, c: sN ? 'H' : C, acc: big, m: sN ? 0 : h.m || 0, ...(sN ? {one: true} : null), ped: C === 'C' && !X.chord, link});
     const before = X.prev; if (C !== 'X' && C !== 'H') X.prev = null;   // the note a slide, hammer-on or pull-off comes from: {p, to: where it ends, e: the event, while it rings alone}
     if (C === 'T' || C === 'Y') {   // tremolo. A plugin with a tremolo articulation picks by itself: one held note. Otherwise real strokes, 16ths, 32nds only in slow songs (up to 13 a second)
       const two = /[BWF]/.test(C0), own2 = /[EF]/.test(C0), palm = own2 || /[VW]/.test(C0), sk = two ? null : sunkTo(C0, h.m) || (lowLine && C0 === 'T' ? h.m ? gShift(i, sl, X, deep.slice(0, 1), h.m)[0] : deep[0] : null), at0 = sk || (powLow && two ? powTo(C0, h.m, gDuo(sl, X, deep))[0] : h.m ? gShift(i, sl, X, deep.slice(0, 1), h.m)[0] : deep[0]), duo = two ? powLow && isPow(C0) ? powTo(C0, h.m, gDuo(sl, X, deep)) : h.m ? gShift(i, sl, X, gDuo(sl, X, deep), h.m) : gDuo(sl, X, deep) : null; X.prev = {p: at0.p, to: h.t + h.d, slot: i};
@@ -2192,9 +2291,9 @@ function guitarSlot(i, sl, t0, X, slots) {
       for (let j = 0; j < m; j++) ns.forEach((q, z) => note(t + j * w, Math.min(w, room - j * w) * 0.95, q, X.vel + (palm ? (j ? 0 : 6) : j ? -4 : 8) + vj(j * 6 + z) * 0.6, palm ? mute : A.open, 0, ns.length > 1 ? 2 : 0));
       return;
     }
-    const trick = /[SUDZ]/.test(C); let ns = h.ns || (h.n ? [h.n] : C === 'C' ? [low] : C === 'R' || trick ? deep.slice(0, 1) : C === 'M' ? (sh.two ? deep.slice(0, 1) : sh.notes.slice(0, 2)) : C === 'H' ? sh.notes.slice(-3) : sh.notes); const duet = sh.two && ns === sh.notes || sh.two && ns.length === 2;   // (a muted chord under thirds or sixths: the muted root, so the riff keeps its low engine and the pair rings out on the open strokes)
+    const trick = /[SUDZ]/.test(C); let ns = h.ns || (sN ? [gString(i, sl, X, h.c, h.m)] : h.n ? [h.n] : C === 'C' ? [low] : C === 'R' || trick ? deep.slice(0, 1) : C === 'M' ? (sh.two ? deep.slice(0, 1) : sh.notes.slice(0, 2)) : C === 'H' ? sh.notes.slice(-3) : sh.notes); const duet = sh.two && ns === sh.notes || sh.two && ns.length === 2;   // (a muted chord under thirds or sixths: the muted root, so the riff keeps its low engine and the pair rings out on the open strokes)
     const dw = C !== 'Z' && !h.n && !h.ns ? sunkTo(C, h.m) || (h.fill && mineLow ? gSink(home(C), sh.pos, open, X.deep) : null) : null; const pw = !dw && !h.n && !h.ns && /[PM]/.test(C) && (powLow || h.fill && minePow) ? powTo(C, h.m, ns) : null; if (dw) ns = [dw]; else if (pw) ns = pw;
-    else if (h.m) ns = duet ? gTwoMove(i, sl, X, ns, h.m) : st.alt && C === 'R' ? gFar(i, sl, X, ns, h.m, true) : gShift(i, sl, X, ns, h.m); if (duet && !dw && R._riff) { if (mine) cur.root = deep[0].p + (h.m ? gStep(i, sl, X, deep[0].p, h.m) : 0); else { cur.root = deep[0].p; cur.m = 0; } }   // (for the bass: the root under a double stop. It moves with a pair you moved yourself; a style's own neighbour pairs are ornament, and the bass stays home)
+    else if (h.m && !sN) ns = duet ? gTwoMove(i, sl, X, ns, h.m) : st.alt && C === 'R' ? gFar(i, sl, X, ns, h.m, true) : gShift(i, sl, X, ns, h.m); if (duet && !dw && R._riff) { if (mine) cur.root = deep[0].p + (h.m ? gStep(i, sl, X, deep[0].p, h.m) : 0); else { cur.root = deep[0].p; cur.m = 0; } }   // (for the bass: the root under a double stop. It moves with a pair you moved yourself; a style's own neighbour pairs are ornament, and the bass stays home)
     if (X.boogie && ns.length === 2 && !first(h.t) && !h.ns) {   // the shuffle: the fifth on one beat, the sixth on the next (the flat seventh where the key has no sixth there)
       const at = h.t - Math.floor(h.t / mt.bar + 1e-6) * mt.bar, key = X.keyOf(i), pcs = key ? _RE.scalePcs(key) : [], x = [9, 10].find(q => pcs.includes(_RE.mod12(ns[0].p + q))) || 9, f = ns[1].f + ns[0].p + x - ns[1].p;
       if (Math.floor(at / mt.beat + 1e-6) % 2 === 1 && f <= 17) ns = [ns[0], {s: ns[1].s, f, p: ns[0].p + x}]; }
@@ -2209,8 +2308,8 @@ function guitarSlot(i, sl, t0, X, slots) {
     // rock and metal parts have no holes: notes meet (Odin's own riffs, and its makers' advice), and Gate shortens them. A chopped chord (reggae) is as long as a hand lets it sound, about 160 ms at any tempo; a chord written longer rings
     const heavy = !own && st.fam !== 'clean' && !!st.fam, full = heavy ? Math.max(0.1, Math.min(0.98, (st.gate || 1) * gate0 / 0.85 * 0.98)) : gate;
     let d = chop && !muted ? h.d >= 1 - 1e-6 ? h.d * 0.9 : Math.min(room * 0.9, X.ms(160) * gate0 / 0.85) : h.d * (C === 'X' ? (st.fam === 'rock' || st.fam === 'metal' ? 0.9 : 0.5) : muted ? 0.96 : heavy ? full : h.d >= 1 - 1e-6 && !(st.gate && !own) ? Math.max(gate, 0.95) : gate); d = Math.min(d, room);
-    if (st.ring && !own && !muted) d = Math.max(d, ((powLow || minePow) && nx && isPow(C) && isPow(nx.c) ? Math.min(h.cut || end, t + room) : h.cut || end) - t);   // (on seven and eight strings the next power chord may lie on other strings: the hand lets go of this one all the same)
-    const base = X.vel + (h.add || 0) + (C === 'P' ? (big ? 14 * acc : 0) : C === 'M' ? (big ? 6 * acc : -8) : C === 'C' ? st.fam === 'metal' ? (big ? 12 * acc : 4) : (big ? 4 * acc : -8) : C === 'X' ? -20 : C === 'H' ? -4 : h.c === 'n' ? -6 : 0) + (mine && big && (trick || /[RHX]/.test(C)) ? 12 * acc : 0) - (upS && ns.length > 3 ? 8 : 0);
+    if ((st.ring || sN) && !own && !muted) d = Math.max(d, ((powLow || minePow) && nx && isPow(C) && isPow(nx.c) ? Math.min(h.cut || end, t + room) : h.cut || end) - t);   // (on seven and eight strings the next power chord may lie on other strings: the hand lets go of this one all the same)
+    const base = X.vel + (h.add || 0) + (C === 'P' ? (big ? 14 * acc : 0) : C === 'M' ? (big ? 6 * acc : -8) : C === 'C' ? st.fam === 'metal' ? (big ? 12 * acc : 4) : (big ? 4 * acc : -8) : C === 'X' ? -20 : C === 'H' ? -4 : sN ? (big ? 8 * acc : -5) : h.c === 'n' ? -6 : 0) + (mine && big && (trick || /[RHX]/.test(C)) ? 12 * acc : 0) - (upS && ns.length > 3 ? 8 : 0);
     if (trick) {   // on the chord's low note: squealed, or two notes on one string, the first picked and the second slid, hammered or pulled. They overlap by 30 ms: without that a plugin picks the second one again
       X.lastOn = t; if (first(h.t)) firstEnd = t; const v = base + vj(0);
       if (C === 'Z') { note(t, d, ns[0], v, ns[0].p < 35 ? A.open : A.pinch, line, 0);   // (measured: below a low B a squeal is silent in Odin III and dies at once in Odin x Ari: there it is the plain note)
@@ -2277,12 +2376,13 @@ function gOneNote(per, join) {   // join: how long the two notes of a slide, ham
    Chugs on the home note, muted chords and scratches are doubled: two guitars that harmonise their low engine only make mud. Over a power chord it plays the chord's third, above it; over a fuller chord the next chord tone above.
    Read off what the first guitar plays (after Push), so fills, endings and techniques are in it. → events like the first guitar's */
 function gHarmony(per, slots, X) {
-  const m12 = _RE.mod12, open = X.open, six = X.P.harm === '6', top = open[5] + 17, out = [], floor = Math.min(open[0], ...X.deep), todo = [];
+  const m12 = _RE.mod12, open = X.open, six = X.P.harm === '6', five = X.P.harm === '5', kind = six ? 6 : five ? 5 : 3, oct = X.P.harm === '8', top = open[5] + 17, out = [], floor = Math.min(open[0], ...X.deep), todo = [];
   let last = null;   // the note before: slides and hammer-ons go on from it on its string
-  const up = (i, p, wide) => {   // how many semitones above p its harmony lies
-    const key = X.keyOf(i), K = key ? _RE.scalePcs(key) : [], C = _RE.chordPcs(slots[i].ch), pc = m12(p), seven = K.length === 7, lim = wide ? [7, 9] : [3, 5]; let q = 0;
-    if (seven && K.includes(pc)) { let n = wide ? 5 : 2; while (n) { q++; if (K.includes(m12(p + q))) n--; } }
-    if (q < lim[0] || q > lim[1]) q = (wide ? [8, 9, 7] : [3, 4, 5]).map((k, z) => [k, (C.includes(m12(p + k)) ? 4 : 0) + (K.includes(m12(p + k)) ? 2 : 0) - z * 0.1]).reduce((a, b) => b[1] > a[1] ? b : a)[0];
+  const up = (i, p, by) => {   // how many semitones above p its harmony lies
+    if (oct) return 12;
+    const key = X.keyOf(i), K = key ? _RE.scalePcs(key) : [], C = _RE.chordPcs(slots[i].ch), pc = m12(p), seven = K.length === 7, lim = by === 6 ? [7, 9] : by === 5 ? [7, 7] : [3, 5]; let q = 0;
+    if (seven && K.includes(pc)) { let n = by - 1; while (n) { q++; if (K.includes(m12(p + q))) n--; } }
+    if (q < lim[0] || q > lim[1]) q = (by === 6 ? [8, 9, 7] : by === 5 ? [7, 8, 6] : [3, 4, 5]).map((k, z) => [k, (C.includes(m12(p + k)) ? 4 : 0) + (K.includes(m12(p + k)) ? 2 : 0) - z * 0.1]).reduce((a, b) => b[1] > a[1] ? b : a)[0];
     const at = k => C.includes(m12(p + q + k)); if (at(0)) return q;
     if (seven) for (const k of [-1, 1]) if (at(k) && !K.includes(m12(p + q + k))) return q + k;   // a chord note from outside the key a half tone away (the D sharp of B7 in E minor): that one
     if (pc === m12(slots[i].ch.root)) for (const k of [-1, 1, 2, -2]) if (at(k)) return q + k;   // on the chord's root its own notes (sus chords, sixths)
@@ -2296,25 +2396,38 @@ function gHarmony(per, slots, X) {
       groups.forEach(g => todo.push({i, h, g, late, loud}));
     }); });
   // what each stroke becomes: the same notes (q null), or a note in harmony. Lines of single notes (line) are moved to their octave together, below
-  const full = per.map((_, i) => todo.some(x => x.i === i && x.g.length > 2 && !gPowish(x.g.map(e => ({p: e[2]})).sort((a, b) => a.p - b.p))));
+  const picked = per.map((_, i) => todo.some(x => x.i === i && x.h.one)), full = per.map((_, i) => todo.some(x => x.i === i && x.g.length > 2 && !gPowish(x.g.map(e => ({p: e[2]})).sort((a, b) => a.p - b.p))));
+  const moved = per.map((_, i) => todo.filter(x => x.i === i && x.h.one).map(x => x.g[0][2]).filter(p => !X.plan[i].notes.some(n => n.p === p)));   // (the notes a picked chord steps to: no harmony a half tone from them)
   todo.forEach(x => {
     const {i, h, g} = x, u = gUntag(g[0][5]), l = g.map(e => e[2]).sort((a, b) => a - b), p = l[0], hi = l[l.length - 1], sh = X.plan[i], muted = /^(pm|pmc|tremm)$/.test(u.art), pow = gPowish(l.map(p => ({p}))) || X.boogie && l.length === 2; x.q = null;
     if (u.art === 'dead' || muted && (l.length > 1 || h.c === 'M' || /[CY]/.test(h.c) && !h.m)) return;
-    if (l.length === 1) { if (full[i] && !(h.m > 0 && h.m < 4) && sh.notes.length > 1 && (p < sh.notes[1].p || sh.notes.some(n => n.p === p))) return; x.line = true; x.q = p + up(i, p, six); }   // (the bass notes between strummed chords, as in country: doubled. A riff's own steps, h.m 1 to 3, are not bass notes)
-    else if (l.length === 2 && hi - p === 12) x.q = fit(hi + up(i, hi, six));
-    else if (pow) { x.pow = true; x.q = p + 12 + up(i, p, false); }
-    else if (sh.notes.length < 3 || !l.every(q => sh.notes.some(n => n.p === q))) x.q = fit(hi + up(i, hi, false));   // two notes, or a shape that moved: a third above where they are
+    if (h.one || picked[i] && l.length === 1 && !h.m) {   // a picked chord: the strings one or two chord notes higher, its low notes doubled
+      if (!h.one) return; const C = _RE.chordPcs(slots[i].ch).filter(c => X.st.rub || !moved[i].some(y => /^(1|11)$/.test(m12(y - c)))), r = []; if (oct) { x.q = p + 12 > top ? p : p + 12; return; } for (let k = p + 3; k < p + 24 && r.length < 2; k++) if (C.includes(m12(k))) r.push(k); x.q = fit((six || five ? r[1] : r[0]) || p + 12); return; }
+    if (l.length === 1) { if (full[i] && !(h.m > 0 && h.m < 4) && sh.notes.length > 1 && (p < sh.notes[1].p || sh.notes.some(n => n.p === p))) return; x.line = true; x.q = p + up(i, p, kind); }   // (the bass notes between strummed chords, as in country: doubled. A riff's own steps, h.m 1 to 3, are not bass notes)
+    else if (l.length === 2 && hi - p === 12) x.q = oct && hi + 12 > top ? hi : fit(hi + up(i, hi, kind));
+    else if (pow && oct) { x.line = true; x.q = p + 12; }   // (one line of single notes, over the power chords too)
+    else if (pow) { x.pow = true; x.q = p + 12 + up(i, p, 3); }
+    else if (oct) { const t = sh.notes.length > 2 && l.every(q => sh.notes.some(n => n.p === q)) ? Math.max(...sh.notes.map(n => n.p)) : hi; x.q = t + 12 > top ? t : t + 12; }   // (the shape's highest note, also where a strum does not reach it)
+    else if (sh.notes.length < 3 || !l.every(q => sh.notes.some(n => n.p === q))) x.q = fit(hi + up(i, hi, 3));   // two notes, or a shape that moved: a third above where they are
     else { const C = _RE.chordPcs(slots[i].ch), t = Math.max(...sh.notes.map(n => n.p)), r = []; for (let k = t + 3; k <= t + 24 && r.length < 2; k++) if (C.includes(m12(k))) r.push(k); x.q = fit((six ? r[1] : r[0]) || t + 12); }   // (above the whole shape: a strum that catches fewer strings does not move it)
   });
+  if (six || five) { const l = todo.filter(x => x.h.one && x.q != null); if (l.length && Math.max(...l.map(x => x.q)) > 71 && Math.min(...l.map(x => x.q)) - 12 >= floor) l.forEach(x => { x.q -= 12; }); }   // (picked strings in fifths and sixths: where the top ones would be thin, all of them an octave lower)
   // the thirds of the power chords: all of them higher, if one would be low and the neck has room for all (or it would be really low)
   { const l = todo.filter(x => x.pow), low = Math.min(...l.map(x => x.q)), high = Math.max(...l.map(x => x.q)); let k = 0; while (low + k < 55 && (high + k + 12 <= top || low + k < 48)) k += 12; l.forEach(x => { x.q = fit(x.q + k); }); }
-  // from the low strings an octave (or two) more: a third down there is mud. A phrase keeps its shape, also over a chord change: it ends at a rest or a leap, and goes lower as a whole where the neck ends
-  { const l = todo.filter(x => x.line).sort((a, b) => a.h.t - b.h.t), at = x => x.g[0][2], low = Math.min(...l.map(x => x.q)), runs = []; let lift = todo.some(x => x.pow) ? 12 : 0; while (low + lift < 52) lift += 12;
+  // next to the first guitar, as twin leads play. Only a phrase from the low strings goes an octave (or two) higher: a third down there is mud, a fifth is not. So does one between power chords, whose thirds lie that high. If much of the section is that low, all of it, so it stays one line. A phrase keeps its shape, also over a chord change: it ends at a rest or a leap, and goes lower as a whole where the neck ends
+  { const l = todo.filter(x => x.line).sort((a, b) => a.h.t - b.h.t), at = x => x.g[0][2], runs = [], end = x => Math.max(...x.g.map(e => e[0] + e[1])), from = m => m[0].h.t - 0.75, till = m => end(m[m.length - 1]) + 0.75, beside = m => todo.some(x => x.pow && end(x) > from(m) && x.h.t < till(m)), need = m => { let k = beside(m) ? 12 : 0; const lo = Math.min(...m.map(x => x.q)); while (lo + k < (five ? 45 : 50)) k += 12; return k; };
     l.forEach((x, j) => { const y = l[j - 1]; if (y && x.h.t - Math.max(...y.g.map(e => e[0] + e[1])) < 0.75 && Math.abs(at(x) - at(y)) < 9) runs[runs.length - 1].push(x); else runs.push([x]); });
-    const set = m => { const q = m.map(x => x.q), hi = Math.max(...q), lo = Math.min(...q); let k = lift; while (hi + k > top) k -= 12;
+    const deep = runs.filter(m => need(m)), all = deep.reduce((a, m) => a + m.length, 0) > l.length * 0.4 ? 12 : 0;
+    const set = m => { const q = m.map(x => x.q), hi = Math.max(...q), lo = Math.min(...q); const lift = Math.max(all, need(m)); let k = lift; while (hi + k > top) k -= 12;
       if (k < lift && lo + k < 48 && m.length > 1) { let c = 1; for (let j = 2; j < m.length; j++) if (Math.abs(at(m[j]) - at(m[j - 1])) > Math.abs(at(m[c]) - at(m[c - 1]))) c = j; set(m.slice(0, c)); set(m.slice(c)); return; }   // (too wide for the neck: parted at its widest step)
       m.forEach(x => { x.q = fit(x.q + k); }); };
-    runs.forEach(set); }
+    // an octave up: the same for the whole section, so the line keeps its shape. Where the neck ends below its highest note, an octave under the first guitar, or with it
+    if (oct) { const q = l.map(x => x.q), k = !q.length || Math.max(...q) <= top ? 0 : Math.min(...q) - 24 >= open[0] ? -24 : -12; l.forEach(x => { x.q += k; }); } else runs.forEach(set); }
+  // picked strings: every note of a chord has a string of its own (a neighbour note shares it), so they ring into each other like the first guitar's
+  const seat = per.map((_, i) => { const l = todo.filter(x => x.i === i && x.h.one), Q = [...new Set(l.filter(x => x.q != null).map(x => x.q))].sort((a, b) => b - a), busy = new Set(todo.filter(x => x.i === i && x.q == null).map(x => gStrOf(x.g[0][5]))); let best = null;
+    const go = (j, s0, m, c) => { if (best && c >= best.c) return; if (j === Q.length) { const f = m.map(x => x.f).filter(f => f), w = c + (f.length ? (Math.max(...f) - Math.min(...f)) * 2 + Math.abs(Math.min(...f) - (X.plan[i].pos || 1)) * 0.3 : 0); if (!best || w < best.c) best = {c: w, m}; return; }
+      for (let s = j && Q[j - 1] - Q[j] < 3 ? s0 : s0 + 1; s <= 6; s++) { const f = Q[j] - open[6 - s]; if (f >= 0 && f <= 17) go(j + 1, s, [...m, {s, f, p: Q[j]}], c + (busy.has(s) ? 4 : 0)); } };
+    if (Q.length) go(0, 0, [], 0); return best ? new Map(best.m.map(x => [x.p, x])) : null; });
   todo.forEach(({i, h, g, q, late, loud}) => {
     const e = g[0], u = gUntag(e[5]), vel = v => Math.max(1, Math.min(127, v + loud)), at = x => [x[0] + late, Math.max(0.03, x[1] - late)];
     if (q == null) { g.forEach(x => out.push([...at(x), x[2], vel(x[3]), 0, x[5]])); last = null; return; }
@@ -2322,10 +2435,59 @@ function gHarmony(per, slots, X) {
     if (/^(slide|hammer|pull)$/.test(art)) {   // the second note of two: on the string of the first, up is hammered, down is pulled
       const s = last && last.e[0] + last.e[1] > t - 0.06 ? gStrOf(last.e[5]) : 0, f = s ? q - gOpenAt(X, s) : -1, d = last ? q - last.q : 0;
       if (s && d && f >= 0 && f <= 17 && Math.abs(d) <= 12) { w = {s, f, p: q}; if (art !== 'slide' || f === 0 || last.f === 0) art = d > 0 ? 'hammer' : 'pull'; last.e[1] = Math.max(last.e[1], t + X.ms(30) - last.e[0]); } else { art = 'open'; if (last) last.e[1] = Math.max(0.03, Math.min(last.e[1], t - last.e[0] - 0.005)); } }
-    w = w || gPlace(q, X.plan[i].pos, open, last ? gStrOf(last.e[5]) : gStrOf(e[5]), X.deep); if (!w) return;
+    w = w || h.one && seat[i] && seat[i].get(q) || gPlace(q, X.plan[i].pos, open, last ? gStrOf(last.e[5]) : gStrOf(e[5]), X.deep); if (!w) return;
     const n = [t, Math.max(0.03, end - t), q, vel(Math.round(g.reduce((a, x) => a + x[3], 0) / g.length)), 0, gTag(GTR_ARTS.indexOf(art), w.s, u.dir, 0)]; out.push(n); last = {e: n, q, f: w.f};
   });
-  gOneNote([{upper: out}], X.ms(30)); return out.sort((a, b) => a[0] - b[0]);
+  gOneNote([{upper: out}], X.ms(30)); out.sort((a, b) => a[0] - b[0]);
+  const rings = new Map(); out.forEach(e => { const q = rings.get(e[2]); if (q && e[0] - q[0] > 0.03 && q[0] + q[1] > e[0]) q[1] = e[0] - q[0] - 0.005; rings.set(e[2], e); }); return out;   // (the same note on two strings: the first one stops, or its end would cut the second)
+}
+/* the second guitar with a part of its own. It is a guitar like the first (the same styles, meters, Push, endings), set up to leave the first one its room: it plays where the first hand is not, stays on the chord
+   while the riff walks away from it, and adds no fills and no techniques of its own: one player at a time does that. A chord with its own rhythm brings only the first guitar along */
+// two guitars that pick: the low notes belong to the first. Where both would strike at the same moments all the time, the second keeps the first note of a chord and those on the beat, and lets them ring
+// … and none of its notes lies a half tone, a major seventh or a minor ninth from one the first lets ring (the third of a minor chord beside a ninth)
+function gClear(l, per) {   // (one that sounds well before the other comes is let go in time; else it is left out)
+  const G = [].concat(...per.map(p => p.upper)).filter(e => gIsTag(e[5])), out = [];
+  l.forEach(e => { const at = G.filter(x => /^(1|11|13)$/.test(Math.abs(x[2] - e[2])) && Math.min(x[0] + x[1], e[0] + e[1]) - Math.max(x[0], e[0]) > 0.1).map(x => x[0]); if (!at.length) return out.push(e); const d = Math.min(...at) - e[0]; if (d > 0.4) out.push([e[0], d, ...e.slice(2)]); }); return out;
+}
+function gRoom(l, per, slots, X, vary) {   // (vary: the second time round, for a part that came out as a copy of the first one)
+  const first = [].concat(...per.map(p => p.upper)), twin = e => first.some(x => x[2] === e[2] && Math.abs(x[0] - e[0]) < 0.06), on = first.map(e => e[0]), near = t => on.some(x => Math.abs(x - t) < 0.06), push = +X.R.push || 0, out = []; let t0 = 0;
+  slots.forEach((s, i) => {
+    const a = t0 - (i ? push : 0) - 0.06, z = t0 + s.beats, end = i + 1 < slots.length ? z - push : z, m = l.filter(e => e[0] >= a && e[0] < end - 0.06).sort((p, q) => p[0] - q[0]); t0 = z; if (!m.length) return;
+    const low = m[0][2], up = m.filter(e => e[2] !== low || m.every(x => x[2] === low)), dense = up.filter(e => near(e[0])).length > up.length * 0.6, swung = e => { const x = e[0] / X.mt.beat; return Math.abs(x - Math.round(x)) < 0.07; }, keep = (dense ? up.filter((e, k) => !k || swung(e)) : up).map(e => e.slice());
+    if (vary) keep.forEach((e, k) => {   // the nearest other string of the chord
+      if (!twin(e)) return; const at = first.filter(x => Math.abs(x[0] - e[0]) < 0.06).map(x => x[2]), was = k ? keep[k - 1][2] : -1, was2 = k > 1 ? keep[k - 2][2] : -1, u = gUntag(e[5]), far = x => Math.abs(x[2] - e[2]) + (x[2] === was2 ? 6 : 0);
+      const q = up.filter(x => !at.includes(x[2]) && x[2] !== was && gUntag(x[5]).art === u.art && (X.st.rub || gClear([[e[0], Math.max(e[1], 1.5), x[2]]], per).length)).sort((p, q) => far(p) - far(q))[0]; if (q) { e[2] = q[2]; e[5] = q[5]; } });
+    keep.forEach((e, k) => { const n = keep.slice(k + 1).find(x => gStrOf(x[5]) === gStrOf(e[5])); const d = (n ? n[0] : end) - e[0] - 0.005; e[1] = gUntag(e[5]).art === 'open' ? n ? d : Math.max(e[1], d) : n ? Math.min(e[1], d) : e[1]; }); out.push(...keep);
+  });
+  return !vary && out.filter(twin).length > out.length / 2 ? gRoom(l, per, slots, X, true) : out;   // sharing notes is what two guitars do; playing the same part is not
+}
+function gSecond(per, slots, voicings, R, bpm, vel, X) {
+  const P = X.P, part = gHarmPart(P), id = part.startsWith('s:') ? part.slice(2) : 'arena', st = GUITAR_STYLE[id], heavy = X.st.fam === 'rock' || X.st.fam === 'metal', seed = gSeed2(P) * 7 + 3, own = part.startsWith('s:');
+  const base = X.plan.reduce((a, x) => a + x.notes[0].p - X.open[0], 0) / Math.max(1, X.plan.length), shape = own ? 'auto' : part === 'long' && heavy ? 'power' : 'full', heavyOwn = own && /[CcMm]/.test(JSON.stringify(st.m)) && (st.fam === 'rock' || st.fam === 'metal');   // (chugs belong on the low strings, wherever the first hand is)
+  // where it plays: a line or a heavy riff in its own place (a riff twice is double tracking). Else beside the first guitar: in the middle of the neck in shapes of its own (gPlan, near), power chords an octave above the riff,
+  // and in the open position below a first guitar that has no low notes (triads on the high strings, a line). base: how far its lowest notes lie above the open low string
+  const pos = own && (st.lead || heavyOwn) ? 'auto' : base >= 14 ? 'low' : (own ? !st.pick && st.shape : shape) === 'power' ? 'high' : 'mid', sl = slots.map(s => s.rh ? Object.assign({}, s, {rh: null}) : s);
+  const g = {on: true, style: id, shape, pos, seed, amt: P.amt, fill: 'off', tech: 'off', move: id === 'tremline' ? P.move : 'off', mute: P.mute, pick: P.pick, ped: 'auto', sub: 'auto', strum: P.strum, accent: P.accent, gate: own ? P.gate : 0.95};
+  const R2 = Object.assign({}, R, {guitar: g, _gtr: Object.assign({}, R._gtr, {lowPow: own && R._gtr && R._gtr.lowPow}), _gtr2: null, _riff: null, _ends: null, _home: !!(st.pick && X.st.pick), _inner: own && !!st.pick && /ó/i.test(Object.values(st.m).join()), _near: pos === 'mid' ? X.plan.map(x => x.notes.map(n => n.p)) : null, _keepBass: false, bass: 'with', bassGen: null}), play = () => { const l = rhythmEvents(sl, voicings, R2, bpm, vel, seed).filter(e => gIsTag(e[5])); if (!X.st.pick) return l; const q = st.pick ? gRoom(l, per, slots, X) : l; return X.st.rub ? q : gClear(q, per); };
+  if (part !== 'pick' && !X.gend) return play();
+  const Y = guitarSetup(sl, voicings, R2, bpm, vel || 100), l = part === 'pick' ? (q => X.st.pick && !X.st.rub ? gClear(q, per) : q)(gPicked(sl, Y, R)) : play(); if (!Y.gend) return l;
+  let t = 0; const push = +R.push > 0 && sl.some((s, i) => { const a = t; t += s.beats; return i > 0 && Math.abs(a - Y.gend.from) < 1e-6; }) ? +R.push : 0, from = Y.gend.from - push - 0.05, S = gEndStrokes(per, from);   // a Riff ending: struck as chords, as long as the first guitar's
+  return l.filter(e => e[0] < from).map(e => e[0] + e[1] > from + 0.04 ? [e[0], Math.max(0.03, from + 0.04 - e[0]), ...e.slice(2)] : e).concat(play().filter(e => e[0] >= from).map(e => { const h = S.filter(h => h.t <= e[0] + 0.13).pop(); return h && e[0] + e[1] > h.z ? [e[0], Math.max(0.03, h.z - e[0]), ...e.slice(2)] : e; }));
+}
+/* a chord picked string by string in 8ths, the notes left ringing. b: its lowest string, 1 to 4: the higher ones from below; a new chord always begins with its lowest, and so does each group of an odd meter */
+const GUITAR_PICKED = {8: ['b1232123', 'b2132312', 'b1323132', 'b3212321'], 6: ['b12321', 'b13231', 'b23212']};
+function gPicked(slots, X, R) {
+  const {mt, rnd, P} = X, st = _RE.groupStarts(X.meter), L = Math.round(mt.bar * 2), l = GUITAR_PICKED[L === 6 || L === 12 ? 6 : 8], v = Math.floor(rnd(0, 1) * l.length) % l.length, push = R._straight ? 0 : +R.push || 0, sw = mt.beat === 1 ? (R.swing || 0) / 6 : 0, human = R.human || 0, out = []; let t0 = 0;
+  slots.forEach((sl, i) => {
+    const ns = X.plan[i].notes, hi = ns.slice(1).slice(-4), end = t0 + sl.beats - (i + 1 < slots.length ? push : 0);
+    for (let k = 0; k * 0.5 < sl.beats - 1e-6; k++) {
+      const g = t0 + k * 0.5, b = Math.floor(g / mt.bar + 1e-6), at = g - b * mt.bar, j = Math.round((at - (mt.odd ? Math.max(...st.filter(s => s <= at + 1e-6)) : 0)) * 2), p = l[P.amt >= 0.4 && b % 4 === 3 ? (v + 1) % l.length : v], c = k ? p[j % p.length] : 'b', q = c === 'b' || !hi.length ? ns[0] : hi[(c - 1) % hi.length];
+      const n = Math.round(g * 24), off = Math.abs(g - Math.floor(g + 1e-6) - 0.5) < 1e-4, t = Math.max(0, g - (k || !i ? 0 : push) + (off ? sw : 0) + (rnd(n, 11) * 2 - 1) * human * 0.03); if (t >= end - 0.06) continue;
+      out.push([t, end - t, q.p, Math.max(1, Math.min(127, Math.round(X.vel - 8 + (c === 'b' ? 8 : off ? -4 : 0) + (rnd(n, 40) * 2 - 1) * human * 14))), 0, gTag(0, q.s, 0, 0)]);
+    }
+    t0 += sl.beats;
+  });
+  out.sort((a, b) => a[0] - b[0]); gOneNote([{upper: out}], 0); return out;
 }
 function gRiffData(per, to) {
   const of = new Map(); per.forEach(q => q.upper.forEach(e => { const h = e[6]; if (!h) return; e.length = 6; if (!of.has(h)) of.set(h, []); of.get(h).push(e); }));
@@ -2613,7 +2775,7 @@ function drumNorm(o, ctx) {
   return {style, auto, seed: Math.max(1, Math.floor(Math.abs(num(o.seed, 1))) % 1e9 || 1), energy: [0, 1, 2].includes(o.energy) ? o.energy : 1, busy: Math.max(0, Math.min(1, num(o.busy, D.busy))), human: Math.max(0, Math.min(1, num(o.human, st.hum == null ? 0.3 : st.hum))), fill: of(DRUM_FILL, o.fill, D.fill), kick: of(DRUM_KICK, o.kick, 'auto'), crash: o.crash !== false, own: o.own};
 }
 const DRUM_OF = {
-  guitar: {rock8: 'rock', open8: 'rock', arena: 'rock', punk: 'punk', stabs: 'rock', verse: 'rock', chug8: 'metal', chug16: 'metal', gallop: 'metal', rgallop: 'metal', trip: 'metal', build: 'metal', trem: 'blast', tremline: 'blast', synco: 'metal', synco2: 'metal', break: 'breakdown', break2: 'breakdown', strum: 'folk', funk16: 'funk', skank: 'reggae', ballad: 'ballad', indie8: 'indie', indieoct: 'indie', popmute: 'pop', shuffle: 'shuffle', slowblues: 'slowblues', country: 'country', country6: 'country', funkline: 'funk', soul: 'soul', soul3: 'soul', postrock: 'half'},
+  guitar: {rock8: 'rock', open8: 'rock', arena: 'rock', punk: 'punk', stabs: 'rock', verse: 'rock', chug8: 'metal', chug16: 'metal', gallop: 'metal', rgallop: 'metal', trip: 'metal', build: 'metal', trem: 'blast', tremline: 'blast', synco: 'metal', synco2: 'metal', break: 'breakdown', break2: 'breakdown', strum: 'folk', funk16: 'funk', skank: 'reggae', ballad: 'ballad', indie8: 'indie', indieoct: 'indie', popmute: 'pop', shuffle: 'shuffle', slowblues: 'slowblues', country: 'country', country6: 'country', funkline: 'funk', soul: 'soul', soul3: 'soul', postrock: 'half', pickintro: 'ballad', pickdark: 'half', pickflow: 'ballad', pickfolk: 'folk', pickmute: 'pop', pickfifth: 'half'},
   bass: {sub808: 'trap', boombap: 'boombap', deephouse: 'house', techno: 'techno', trance: 'trance', dnb: 'dnb', garage2: 'garage2', octave: 'disco', walk: 'swing', tumbao: 'salsa', reggae: 'reggae', funk: 'funk'},
   piano: {ballad: 'ballad', gospel: 'soul', house: 'house', neosoul: 'neosoul', jazz: 'swing', lofi: 'lofi', montuno: 'salsa', cinema: 'half', boogie: 'shuffle', reggae: 'reggae', rock: 'rock', synth: 'indie', indie: 'ballad'},
   pattern: {house: 'house', offbeat: 'house', deepstab: 'house', technostab: 'techno', trancegate: 'trance', tranceoff: 'trance', garagestab: 'garage2', liquid: 'dnb', futurebass: 'half', trappad: 'trap', trapbell: 'trap', boombapchop: 'boombap', lofichop: 'lofi', reggae: 'reggae', bossa: 'bossa', funk: 'funk', charleston: 'swing', jazzwaltz: 'swing', shuffle: 'shuffle', halfshuf: 'shuffle', slowblues: 'slowblues', shuffle128: 'shuffle', bars: 'half', clave32: 'salsa', tresillo: 'reggaeton', jazzcomp: 'swing', gospel: 'soul', trip8: 'shuffle', gospeltrip: 'shuffle', backtrip: 'shuffle'},
@@ -2694,7 +2856,7 @@ function rhythmEvents(slots, voicings, R, bpm, vel, seed) {
   }
   const out = [];
   if (piano && piano.st.tie) pianoTie(per, R.meter || '4/4', push, (+R.strum || 0) / 1000 * (bpm || 120) / 60 * 4);
-  if (guitar && R._gtr2 && R._riff && guitar.P.harm) R._gtr2.push(...gHarmony(per, slots, guitar));
+  if (guitar && R._gtr2 && R._riff && guitar.P.harm) R._gtr2.push(...(gHarmOwn(guitar.P.harm) ? gSecond(per, slots, voicings, R, bpm, vel, guitar) : gHarmony(per, slots, guitar)));
   if (guitar) gOneNote(per, guitar.ms(30));   // (30 ms at every tempo: 0.06 beat is half of that at 240 BPM)
   if (guitar && R._riff) gRiffData(per, R._riff);
   let ends = null; if (guitar && guitar.gend) { let t = 0; const from = guitar.gend.from, pulled = push > 0 && slots.some((s, i) => { const a = t; t += s.beats; return i > 0 && Math.abs(a - from) < 1e-6; }); ends = gEndStrokes(per, pulled ? from - push : from); if (R._ends) R._ends.push(...ends);
@@ -2720,5 +2882,5 @@ function rhythmEvents(slots, voicings, R, bpm, vel, seed) {
   return out.sort((a, b) => a[0] - b[0]);
 }
 
-const Rhythm = {GUITAR_HARM, DRUM_VOICES, DRUM_MAPS, drumMap, DRUM_STYLES, DRUM_FILL, DRUM_KICK, drumNorm, drumFor, drumLoop, drumPart, drumGrid, BASS_SYNTHS, BASS_RIFFS, BASS_KINDS, BASS_NOTE_NAMES, bassStep, bassStepChar, bassHit, bassRiffBeats, bassRiffNotes, bassRiffNorm, bassRiffSet, bassRiffTrip, bassRiffSize, bassRiffCopy, bassRiffMeter, bassMine, bassRiffFrom, G: GTR, GUITAR_STYLES, GUITAR_READY, guitarReady, guitarReadyRiff, GUITAR_SHAPE, GUITAR_MUTE, GUITAR_FILL, GUITAR_SUB, GUITAR_PICK, GUITAR_MOVE, GUITAR_TECH, GUITAR_POS, GUITAR_PED, GUITAR_DEFAULTS, guitarNorm, guitarRiff, kickGuide, RIFF_KINDS, RIFF_PALM, RIFF_LEN, riffNorm, riffBarOf, riffShape, riffIn, riffInto, riffCells, riffBeats, riffNotes, riffStep, riffNote, riffNoteSet, riffNoteAt, RIFF_LOW, RIFF_TOP, riffKind, riffPitched, riffSet, riffTrip, riffSize, riffCopy, riffOpen, riffHalf, gEndLen, gEndBass, riffOf: s => Object.prototype.hasOwnProperty.call(GUITAR_PH, s), PIANO_STYLES, PIANO_LH, PIANO_RH, PIANO_FILL, PIANO_DEFAULTS, pianoNorm, pianoFigure, bassChordTones, bassGridEvents, BASS_STYLES, BASS_DEFAULTS, BASS_PLAYS, BASS_FEELS, bassFeel, bassBarKind, bassLineEvents, RHYTHMS, RHYTHM_BY_ID, BASS_MODES, R_DEFAULTS, GRIDS, METERS: R_METERS, meterOf: rMeterOf, rhythmsFor, patternGrid, patternString, rhythmEvents};
+const Rhythm = {GUITAR_HARM, gHarmOwn, gHarmPart, gHarmName, DRUM_VOICES, DRUM_MAPS, drumMap, DRUM_STYLES, DRUM_FILL, DRUM_KICK, drumNorm, drumFor, drumLoop, drumPart, drumGrid, BASS_SYNTHS, BASS_RIFFS, BASS_KINDS, BASS_NOTE_NAMES, bassStep, bassStepChar, bassHit, bassRiffBeats, bassRiffNotes, bassRiffNorm, bassRiffSet, bassRiffTrip, bassRiffSize, bassRiffCopy, bassRiffMeter, bassMine, bassRiffFrom, G: GTR, GUITAR_STYLES, GUITAR_READY, gPickShape, guitarReady, guitarReadyRiff, GUITAR_SHAPE, GUITAR_MUTE, GUITAR_FILL, GUITAR_SUB, GUITAR_PICK, GUITAR_MOVE, GUITAR_TECH, GUITAR_POS, GUITAR_PED, GUITAR_DEFAULTS, guitarNorm, guitarRiff, kickGuide, RIFF_KINDS, RIFF_PALM, RIFF_STRING, RIFF_LEN, riffNorm, riffBarOf, riffShape, riffIn, riffInto, riffCells, riffBeats, riffNotes, riffStep, riffNote, riffNoteSet, riffNoteAt, RIFF_LOW, RIFF_TOP, riffKind, riffPitched, riffSet, riffTrip, riffSize, riffCopy, riffOpen, riffHalf, gEndLen, gEndBass, riffOf: s => Object.prototype.hasOwnProperty.call(GUITAR_PH, s), PIANO_STYLES, PIANO_LH, PIANO_RH, PIANO_FILL, PIANO_DEFAULTS, pianoNorm, pianoFigure, bassChordTones, bassGridEvents, BASS_STYLES, BASS_DEFAULTS, BASS_PLAYS, BASS_FEELS, bassFeel, bassBarKind, bassLineEvents, RHYTHMS, RHYTHM_BY_ID, BASS_MODES, R_DEFAULTS, GRIDS, METERS: R_METERS, meterOf: rMeterOf, rhythmsFor, patternGrid, patternString, rhythmEvents};
 if (typeof module !== 'undefined') module.exports = Rhythm;

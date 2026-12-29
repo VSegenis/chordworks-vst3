@@ -40,7 +40,7 @@ If it is not listed, right-click the downloaded zip, choose *Properties*, tick *
 
 - 74 chord templates by genre, a progression generator, 8 voicing styles with voice leading, and a "Why?" that explains each chord
 - "Idea": a full loop in one click
-- Guitar in 33 styles, 29 ready-made riffs and a riff editor. One click turns a riff into an open chorus or a half-time breakdown, and a second guitar plays along in harmony. It can send the articulation and string notes of Odin 3 and Odin X
+- Guitar in 39 styles, 36 ready-made riffs and a riff editor. One click turns a riff into an open chorus or a half-time breakdown, and a second guitar plays along in harmony (thirds, fifths, sixths, an octave up) or has a part of its own. It can send the articulation and string notes of Odin 3 and Odin X
 - A bass guitar player in 12 feels, plus synth basses. It can send the articulations of EZbass and the SubMission Audio basses
 - 35 drum grooves with fills, dragged out as MIDI, with drum maps for General MIDI and EZdrummer 3
 - 17 two-hand piano styles, melodies, and an arpeggiator with its own step sequencer

@@ -149,7 +149,8 @@ struct Test : juce::JUCEApplication
             }
             {   // latch, layers, modifiers
                 js (v, "S.keysPlay='chord'; S.perf.latch=true; S.perf.layers=true; changed(); sendPads(true); 1"); spin (300);
-                auto a = go (*p, 0, 0.2, { on (36, 90) }, false), b2 = go (*p, 0, 0.2, { offKey (36) }, false); ok (a.size() > 2 && b2.empty(), "latch: the chord stays"); spin (100); ok (js (v, "trigOn.has(0)?1:0") == "1" && js (v, "lastIn.kind") == "latched", "and the page shows it");
+                auto a = go (*p, 0, 0.2, { on (36, 90) }, false), b2 = go (*p, 0, 0.2, { offKey (36) }, false); ok (a.size() > 2 && b2.empty(), "latch: the chord stays"); auto shown = [&] { return js (v, "trigOn.has(0)?1:0") == "1" && js (v, "lastIn.kind") == "latched"; }; for (int i = 0; i < 30 && ! shown(); ++i) spin (100);   // (a slow computer needs a moment)
+                ok (shown(), "and the page shows it");
                 auto c = go (*p, 0, 0.2, { on (38, 90), offKey (38) }, false); int offs = 0; for (auto& x : c) offs += ! x.v; ok (offs >= 3 && starts (c, 0).size() >= 3, "the next key replaces it"); auto d = go (*p, 0, 0.2, { on (38, 90), offKey (38) }, false); ok (starts (d, 0).empty(), "the same key again stops it"); for (auto* x : { &b2, &c, &d }) a.insert (a.end(), x->begin(), x->end()); ok (hanging (a) == 0, "nothing hangs");
                 js (v, "S.perf.latch=false; changed(); sendPads(true); 1"); spin (300);
                 auto soft = go (*p, 0, 0.1, { on (36, 30) }, false), e1 = go (*p, 0, 0.1, { offKey (36) }, false), hard = go (*p, 0, 0.1, { on (36, 120) }, false), e2 = go (*p, 0, 0.1, { offKey (36) }, false); ok (starts (hard, 0).size() == starts (a, 0).size() / 2 + 1 || starts (hard, 0).size() > starts (soft, 0).size(), "a hard press plays the fuller chord: " + juce::String ((int) starts (soft, 0).size()) + " and " + juce::String ((int) starts (hard, 0).size()));
