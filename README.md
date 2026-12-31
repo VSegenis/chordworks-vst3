@@ -6,6 +6,8 @@
 
 *Intro video (1:35): the plugin in Nuendo, then the device in Ableton Live*
 
+**New in 0.24:** [the lead players, playing a synth over a trance track (video, 1:35)](https://www.youtube.com/watch?v=zkVCkf7Y7b4)
+
 ChordWorks is a chord and composition tool. Find chords, shape how they are voiced and played, add guitar, bass, drums, melody and arpeggios, arrange it all into a song, and learn the theory behind it as you go. It makes MIDI only: the sounds come from your own instruments.
 
 This is the VST®3 version of the [ChordWorks device for Ableton Live](https://maxforlive.com/library/device/18060). It is a **free beta**. If something breaks or sounds wrong, please [open an issue](https://github.com/VSegenis/chordworks-vst3/issues) and say which music program you use and what you did.
