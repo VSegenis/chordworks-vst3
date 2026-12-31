@@ -36,7 +36,7 @@ for(const id of NEW) for(const meter of Object.keys(B4)) for(const plug of ['gen
 Object.assign(A.S.R,{push:0,swing:0,human:0}); A.S.gtr={plug:'general'};
 
 // 6. the menu, Idea, the bass
-A.S.view='guitar'; song(['I'],{}); set({style:'country'}); { const h=A.renderRhythm(); ok(/label="Pop and indie"/.test(h)&&/label="Blues and country"/.test(h)&&NEW.every(id=>(h.match(new RegExp('value="'+id+'"','g'))||[]).length===1),'each once in the menu'); }
+A.S.view='guitar'; song(['I'],{}); set({style:'country'}); { const h=A.guitarCard(); ok(/label="Pop and indie"/.test(h)&&/label="Blues and country"/.test(h)&&NEW.every(id=>(h.match(new RegExp('value="'+id+'"','g'))||[]).length===1),'each once in the menu'); }
 let hit=0; for(let k=0;k<150;k++){ set({style:'strum'}); act('idea'); if(g()&&NEW.includes(g().style)) hit++; try{ A.buildEvents(); }catch(e){ ok(0,'idea throws',String(e.stack)); } } ok(hit>8,'Idea finds them',hit);
 { // what the test must notice, and three more cases
   const m12=x=>((x%12)+12)%12, low=(t0,t1)=>{ const by={}; evs().filter(e=>e[0]>=t0-0.01&&e[0]<t1-0.01).forEach(e=>{ const k=Math.round(e[0]*12); if(by[k]==null||e[2]<by[k]) by[k]=e[2]; }); return Object.keys(by).map(Number).sort((a,b)=>a-b).map(k=>[k/12,by[k]]); };

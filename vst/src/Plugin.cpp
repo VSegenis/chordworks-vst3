@@ -130,7 +130,7 @@ void Processor::fromPage (const juce::Array<juce::var>& a)
     else if (name == "evloop") { { const juce::ScopedLock s (lock); repeat = args[0]; } seq.setRepeat (repeat); }
     else if (name == "sync") { seq.setSync ((int) args[0] != 0); syncState(); }
     else if (name == "preview") seq.preview (Loop::read (args));
-    else if (name == "audition") { std::vector<int> p; for (auto& x : args) if ((int) x >= 0 && (int) x < 5248) p.push_back ((int) x); seq.audition (p, padVel());  }
+    else if (name == "audition") { std::vector<int> p; for (auto& x : args) if ((int) x >= 0 && (int) x < Loop::codes) p.push_back ((int) x); seq.audition (p, padVel());  }
     else if (name == "auditionoff") seq.audition ({}, 0);
     else if (name == "learn") seq.learn ((int) args[0]);
     else if (name == "listen") seq.listen ((int) args[0] != 0);

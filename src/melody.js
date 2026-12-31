@@ -497,7 +497,7 @@ function melFinish(out, m, G, S, bars, meter) {
       if (isLocked(e[0])) out.splice(i, 1);
       else { const nb = Math.floor(e[0] / G.bar + 1e-9) + 1; if (lockedBars.includes(nb) && e[0] + e[1] > nb * G.bar) e[1] = Math.max(0.06, nb * G.bar - e[0] - 0.01); }
     }
-    lockedBars.forEach(b => locks[b].forEach(e => { const t = b * G.bar + e[0]; if (t < total - 1e-9) out.push([t, Math.min(e[1], total - t), e[2], e[3]]); }));
+    lockedBars.forEach(b => locks[b].filter(e => Array.isArray(e) && e.slice(0, 4).every(Number.isFinite)).forEach(e => { const t = b * G.bar + e[0]; if (t < total - 1e-9) out.push([t, Math.min(e[1], total - t), e[2], e[3]]); }));
     out.sort((x, y) => x[0] - y[0]);
     out.forEach((e, k) => { const n = out[k + 1]; if (n && e[0] + e[1] > n[0] + 1e-6) e[1] = Math.max(0.05, n[0] - e[0] - 0.02); });   // a locked note never rings over the next note (the melody is one voice)
   }
@@ -642,12 +642,85 @@ const MEL_KINDS = [
       '6/8': {o: ['..x-x-x-x-x-', 'x-x-x-x-x-x-', 'x-xxx-x-x-x-'], e: ['x-x-x---....', 'x-x-x-x---..']}},
     p2: ['x-x-'], p3: ['x-x-x-']},
 ];
-const melKind = id => MEL_KINDS.find(k => k.id === id) || null;
+/* ---- lead guitar: tunes a guitarist would play. Written like the styles above; which finger, string, bend and vibrato is worked out from the finished tune (rhythm.js, leadPlay).
+   set: what choosing one sets in the melody's settings */
+const LEAD_KINDS = [
+  {id: 'lg:twin', name: 'Twin lead', hint: 'A singing metal melody that comes back and moves with the chords. Long notes get vibrato', form: 'AABA', inner: 0.35, copy: 'seq', width: 0.85, leap: -0.2, step: 1, pull: true, set: {low: 59, high: 76, phrase: 2, scale: '', density: 0.5},
+    m: {'4/4': {o: ['x-------x---x---', 'x-----x-x---x---', 'x---x-x-x---x---', 'x---x-x-x-x-x---', 'x-x-x-x-x---x-x-', 'x-xxx-x-x-x-x-x-'], e: ['x---x-------....', 'x-----x-----....', 'x-x-x-------....', 'x---x-x-x-----..', 'x-x-x-x-x-----..']},
+      '3/4': {o: ['x-------x---', 'x---x---x---', 'x---x-x-x---', 'x-x-x-x-x-x-'], e: ['x---------..', 'x---x-----..', 'x-x-x-----..']},
+      '6/8': {o: ['x-----x-----', 'x---x-x-----', 'x---x-x---x-', 'x-x-x-x---x-', 'x-x-x-x-x-x-'], e: ['x-----x---..', 'x---x-----..', 'x-x-x-----..']}},
+    p2: ['x---', 'x---', 'x-x-'], p3: ['x-----', 'x---x-', 'x-x-x-']},
+  {id: 'lg:blues', name: 'Blues rock', hint: 'Short phrases that answer each other, with bends and room between them. Good with triplets or Swing', form: 'ABAC', inner: 0, less: 0.75, vary: 3.4, copy: 'same', answer: true, width: 0.95, leap: -0.3, step: 1, pent: 0, set: {low: 57, high: 77, phrase: 2, scale: 'blues', density: 0.5},
+    m: {'4/4': {o: ['....x---x-------', '..x-x-------x---', 'x---------x-x-..', '..x-x-x-----x-x-', 'x-x-x-------..x-', '..x-x-x-x-x-----', '..xxx-x-----x-x-', 'x-x-xxx-x-------', '..x-xxx-x-x-x---'], e: ['x-------........', 'x-x-------......', '..x-x-------....', 'x-x-x-------....', '..x-x-x-----....', 'x-x-x-x-----....', 'x-xxx-x-----....']},
+      '3/4': {o: ['....x---x---', '..x-x-----x-', '..x-x-x---x-', '..xxx-x---x-'], e: ['x-----......', 'x-x-----....', '..x-x-----..']},
+      '6/8': {o: ['....x-x-----', '..x-x-x---x-', '..x-x-x-x-x-', 'x-xxx-x---x-'], e: ['x-----......', '..x-x-----..', 'x-x-x-----..']}},
+    p2: ['x---', 'x-x-'], p3: ['x-----', '..x-x-', 'x-x-x-']},
+];
+// solos (solo: how much of it runs, and how fast it grows). Their slow bars are written like the tunes above, their fast ones by soloEvents. arc: how far the whole line climbs to its peak
+LEAD_KINDS.push(
+  {id: 'lg:shred', name: 'Metal solo', hint: 'Starts with a tune, grows into fast runs and patterns, and lands on a high bent note. Busy: more of it is fast. Triplets: runs in threes', form: 'ABAC', inner: 0.2, copy: 'seq', width: 0.5, leap: -0.2, step: 1, pull: true, arc: 0.6, again: -1.6, solo: {from: 0.3, gain: 0.8, fast: true}, set: {low: 60, high: 83, phrase: 2, scale: '', density: 0.6},
+    m: LEAD_KINDS[0].m, p2: LEAD_KINDS[0].p2, p3: LEAD_KINDS[0].p3},
+  {id: 'lg:ballad', name: 'Slow solo', hint: 'Long singing notes with slow bends, a few short runs, and one high point near the end. Good in slow songs', form: 'ABAC', inner: 0, copy: 'seq', width: 0.55, leap: -0.1, step: 1, pull: true, arc: 0.75, again: -1.6, solo: {from: 0.12, gain: 0.62, fast: false}, set: {low: 59, high: 81, phrase: 2, scale: '', density: 0.45},
+    m: {'4/4': {o: ['x-----------x---', 'x-------x-------', '..x-----x---x---', 'x-----x-x-------', 'x-----x-x---x-x-', 'x---x-x-x-----x-'], e: ['x-----------....', 'x-------x---....', 'x---x-------....', 'x-x-x-------....']},
+      '3/4': {o: ['x-------x---', 'x-----x-x---', 'x---x---x-x-'], e: ['x-------....', 'x---x---....', 'x-x-x---....']},
+      '6/8': {o: ['x-----x-----', 'x---x-x-----', 'x-----x-x-x-'], e: ['x-------....', 'x---x---....', 'x-x-x---....']}},
+    p2: ['x---', 'x---', 'x-x-'], p3: ['x-----', 'x---x-']});
+/* plain: no bends, vibrato, slides or hammer-ons. ring: its notes sound on into each other. trem: long notes are tremolo-picked. straight: no triplets. solo.cell: its fast bars repeat three notes across the beat */
+LEAD_KINDS.push(
+  {id: 'lg:rock', name: 'Classic rock', hint: 'A solo on the five-note scale: tunes with bends, and small figures that repeat across the beat', form: 'ABAC', inner: 0.15, copy: 'same', width: 0.5, leap: -0.2, step: 1, arc: 0.6, again: -3, vary: 3, lifts: [0, 0.14, 0.28], solo: {from: 0.28, gain: 0.8, fast: true, cell: true}, set: {low: 59, high: 82, phrase: 2, scale: 'pent', density: 0.5},
+    m: LEAD_KINDS[1].m, p2: LEAD_KINDS[1].p2, p3: LEAD_KINDS[1].p3},
+  {id: 'lg:pop', name: 'Pop hook', hint: 'A short figure, easy to remember, that keeps coming back', form: 'AABA', inner: 0.75, copy: 'same', width: 0.5, leap: -0.1, step: 1, again: -0.4, pent: 1.4, set: {low: 62, high: 79, phrase: 2, scale: '', density: 0.5, repeat: 0.75},
+    m: {'4/4': {o: ['x-----x-x-------', 'x--x--x-----x---', 'x-x-x---x--x----', 'x--x--x-x-x-----', 'x-x-x-x---x-x---', 'x-xxx-x-x-x-x---'], e: ['x-------........', 'x--x--------....', 'x-x-x-------....', 'x--x--x-x---....', 'x-x-x-x-x---....']},
+      '3/4': {o: ['x---x-x-----', 'x-x-x---x---', 'x-x-x-x-x---'], e: ['x-------....', 'x-x-----....', 'x-x-x---....']},
+      '6/8': {o: ['x---x-x-----', 'x-x-x-x-----', 'x-x-x-x---x-'], e: ['x-----......', 'x---x---....', 'x-x-x---....']}},
+    p2: ['x---', 'x-x-', 'x-x-'], p3: ['x-----', 'x---x-', 'x-x-x-']},
+  {id: 'lg:clean', name: 'Clean line', hint: 'A few notes that ring into each other, with room around them. For a clean sound with reverb', form: 'AABC', inner: 0.3, copy: 'same', width: 0.9, leap: 0.25, jump: 1.4, again: -4, move: true, vary: 2.8, plain: true, ring: true, set: {low: 64, high: 83, phrase: 2, scale: '', density: 0.4, chordTone: 0.85},
+    m: {'4/4': {o: ['x-------x-------', 'x-----x-----x---', 'x---x-----x-----', 'x-x---x-----x---', 'x-x-x---x---x---', 'x-x-x-x---x-x---'], e: ['x---------------', 'x-------x-------', 'x-----x---------', 'x---x---x-------', 'x-x-x---x-------']},
+      '3/4': {o: ['x-----x-----', 'x---x---x---', 'x-x---x---x-', 'x-x-x---x-x-'], e: ['x-----------', 'x---x-------', 'x-x-x-------']},
+      '6/8': {o: ['x-----x-----', 'x---x-x-----', 'x-x-x-x-----', 'x-x-x-x-x---'], e: ['x-----------', 'x---x-------', 'x-x-x-------']}},
+    p2: ['x---', 'x---', 'x-x-'], p3: ['x-----', 'x---x-', 'x-x-x-']},
+  {id: 'lg:delay', name: 'Dotted line', hint: 'One figure on every chord, a note every dotted eighth. For electronic and pop; made for a delay', form: 'A', inner: 1, copy: 'figure', gate: 0.85, width: 0.7, leap: 0, plain: true, straight: true, figs: [[0, 2, 1, 2, 3, 2], [0, 3, 2, 1, 2, 1], [0, 1, 2, 3, 2, 1], [2, 1, 0, 1, 2, 3], [0, 2, 3, 2, 1, 2], [3, 2, 0, 2, 1, 2], [0, 3, 1, 3, 2, 3], [1, 3, 2, 0, 1, 2]], set: {low: 62, high: 81, phrase: 1, scale: '', density: 0.7},
+    m: {'4/4': {o: ['x-----x-----x---', 'x--x--x-----x---', 'x--x--x--x--x---', 'x--x--x--x--x-x-']}, '3/4': {o: ['x-----x-----', 'x--x--x-----', 'x--x--x--x--']}, '6/8': {o: ['x-----x-----', 'x--x--x-----', 'x--x--x--x--']}},
+    p2: ['x---', 'x---', 'x--x'], p3: ['x-----', 'x--x--', 'x--x--']},
+  {id: 'lg:trem', name: 'Tremolo melody', hint: 'A slow tune with every long note picked as fast as it goes. For black metal, death metal and post-rock', form: 'AABA', inner: 0.2, copy: 'seq', width: 0.8, leap: -0.2, step: 1, pull: true, again: -5, move: true, plain: true, trem: true, set: {low: 63, high: 82, phrase: 2, scale: '', density: 0.45, chordTone: 0.35},
+    m: {'4/4': {o: ['x---------------', 'x-------x-------', 'x-------x---x---', 'x---x---x-------', 'x---x---x---x---'], e: ['x---------------', 'x---------------', 'x-------x-------', 'x---x---x-------']},
+      '3/4': {o: ['x-----------', 'x-------x---', 'x---x---x---'], e: ['x-----------', 'x---x-------']},
+      '6/8': {o: ['x-----------', 'x-----x-----', 'x-----x---x-'], e: ['x-----------', 'x-----x-----']}},
+    p2: ['x---'], p3: ['x-----']});
+/* duo: notes held a while get a second one below, so many half tones away (the first that is in the chord). mute: short notes are palm-muted, long ones open. still: no vibrato. bends: like blues.
+   twang: the major third of a chord is now and then hammered on from the minor one */
+LEAD_KINDS.push(
+  {id: 'lg:soul', name: 'Soul / R&B', hint: 'Short five-note phrases a little behind the beat, with double stops and hammer-ons. Good over sevenths and ninths', form: 'ABAC', inner: 0.35, copy: 'same', late: 0.045, width: 0.8, leap: 0, step: 1, again: -2, pent: 3, run: true, duo: [5, 8, 9, 4, 3], set: {low: 60, high: 79, phrase: 2, scale: 'pent', density: 0.45},
+    m: {'4/4': {o: ['..x-----x-......', 'x-----x---......', 'x--x----..x-x---', '......x-x--x----', '..x--xx-x-----..', 'x-----..x-xx----', 'x-x-x-----x---..', '..xxx-x---x---..', 'x-xx--x---x--x..', '..x-x---..xxx---'], e: ['x-------........', 'x--x----........', '..xxx-----......', 'x--xx-x-----....', '..x-x-------....']},
+      '3/4': {o: ['..x-----x-..', 'x--x----x-..', 'x---..xxx---', '..xxx-x---..'], e: ['x-----......', '..xxx---....', 'x--xx---....']},
+      '6/8': {o: ['..x---x-----', 'x--xx-x---..', 'x---..x-xx..'], e: ['x-----......', 'x--xx---....']}},
+    p2: ['..x-', 'x--x', 'x---'], p3: ['x--xx-', '..x---']},
+  {id: 'lg:funk', name: 'Funk line', hint: 'A muted single-note figure in 16ths that hardly changes, with a few open notes. For funk, disco and house', form: 'AAAB', inner: 0.9, copy: 'same', gate: 0.92, vary: 4, width: 0.45, leap: -0.1, step: 1, again: 0, pent: 2, plain: true, mute: true, set: {low: 52, high: 69, phrase: 2, scale: 'pent', density: 0.5, repeat: 0.85},
+    m: {'4/4': {o: ['x.....x.x--...x.', 'x..x..x.....x--.', 'x.x...xx..x--.x.', '..xx..x.x..x..x.', 'x..xx.x...xx.x--', 'x.xx..x--.x.x.x.', 'x.xx..x.xx.x..x.', 'x..x.xx..x.xx.x.', 'x.xx.xx.x.xx.xx.'], e: ['x..x..x--...x.x.', 'x.....x.x.x--...', 'x.xx..x--.xx....', 'x..x.xx.x--..xx.', 'x.xx.xx.x---..xx']},
+      '3/4': {o: ['x.....x.x--.', 'x..x..x.x--.', 'x.xx..xx.x..'], e: ['x..x--......', 'x.xx..x--...']},
+      '6/8': {o: ['x..x..x--...', 'x.xx..x.xx..', 'x.xxx.x.xxx.'], e: ['x..x--......', 'x.xx..x--...']}},
+    p2: ['x...', 'x..x', 'x.xx'], p3: ['x..x..', 'x.xx..', 'x.xxx.']},
+  {id: 'lg:jazz', name: 'Jazz line', hint: 'Running eighths that aim for the third or seventh of the next chord. Best with Swing and seventh chords', form: 'ABAC', less: 0.5, inner: 0, copy: 'seq', width: 0.95, leap: 0, line: true, chrom: true, still: true, again: -2, set: {low: 57, high: 77, phrase: 2, scale: '', density: 0.55},
+    m: MEL_KINDS.find(k => k.id === 'jazz').m, p2: ['x-x-'], p3: ['x-x-x-']},
+  {id: 'lg:country', name: 'Country', hint: 'Bright five-note licks with sixths, and thirds hammered on from below. Best in major keys', form: 'ABAC', inner: 0.2, copy: 'same', answer: true, width: 0.85, leap: 0, step: 1, again: -3, pent: 2, bends: true, twang: true, duo: [9, 8, 4, 3], set: {low: 61, high: 80, phrase: 2, scale: 'pent', density: 0.5},
+    m: {'4/4': {o: ['x---x---x-------', 'x-x-x---x-----x-', 'x-x-x-x-x---x---', 'x-xxx-x-x---x-x-', '..x-x-x-x-x-x---', 'x-x-xxx-x-x-x-x-'], e: ['x-------........', 'x-x-x-------....', 'x-xxx-x-----....', 'x-x-x-x-x---....']},
+      '3/4': {o: ['x---x---x---', 'x-x-x---x-x-', 'x-xxx-x-x---', 'x-x-x-x-x-x-'], e: ['x-------....', 'x-x-x---....', 'x-xxx---....']},
+      '6/8': {o: ['x---x-x-----', 'x-x-x-x---x-', 'x-xxx-x-x-x-'], e: ['x-----......', 'x-x-x---....']}},
+    p2: ['x---', 'x-x-', 'xxx-'], p3: ['x---x-', 'x-x-x-']});
+// tap: its fast notes are three notes of the chord on one string. sweep: arpeggios across the strings. harm: in a minor key the raised seventh, where the chord allows it (leadHarm)
+LEAD_KINDS.push(
+  {id: 'lg:neo', name: 'Neoclassical', hint: 'Fast scale runs, patterns and sweeps over each chord, with the raised seventh of the minor key. Good over chords that change every bar', form: 'ABAC', inner: 0.2, copy: 'seq', width: 0.5, leap: -0.2, step: 1, pull: true, arc: 0.6, again: -1.6, harm: true, solo: {from: 0.46, gain: 0.8, fast: true, figs: ['sweep', 'sweep', 'seq', 'run', 'pedal']}, set: {low: 59, high: 84, phrase: 2, scale: '', density: 0.6},
+    m: LEAD_KINDS[0].m, p2: LEAD_KINDS[0].p2, p3: LEAD_KINDS[0].p3},
+  {id: 'lg:tap', name: 'Tapping', hint: 'Three notes of the chord on one string, tapped, pulled off and hammered on, between held notes. The speed follows the tempo and the guitar sound', form: 'ABAC', inner: 0.2, copy: 'seq', width: 0.5, leap: -0.2, step: 1, pull: true, arc: 0.6, again: -1.6, tap: true, solo: {from: 0.52, gain: 0.8, fast: true, figs: ['tap']}, set: {low: 62, high: 84, phrase: 2, scale: '', density: 0.55},
+    m: LEAD_KINDS[0].m, p2: LEAD_KINDS[0].p2, p3: LEAD_KINDS[0].p3});
+const leadKind = id => LEAD_KINDS.find(k => k.id === id) || null;
+const melKind = id => MEL_KINDS.find(k => k.id === id) || leadKind(id);
 // one bar's rhythm of a style: [[step, length]]; end: the last bar of a phrase
 function melKindBar(K, m, G, meter, end, r) {
-  const mt = _E.meterOf(meter), at = l => l[Math.max(0, Math.min(l.length - 1, Math.round((m.density == null ? 0.55 : m.density) * (l.length - 1) + (r() - 0.5) * 1.8)))], tab = K.m[meter === '12/8' ? '6/8' : meter];
+  const mt = _E.meterOf(meter), at = l => l[Math.max(0, Math.min(l.length - 1, Math.round((m.density == null ? 0.55 : m.density) * (l.length - 1) + (r() - 0.5) * (K.vary || 1.8))))], tab = K.m[meter === '12/8' ? '6/8' : meter];
   let s;
-  if (mt.odd || !tab) {
+  if (K.straight && (mt.odd || !tab)) { const n = (m.density == null ? 0.55 : m.density) < 0.3 ? 6 : 3; s = Array.from({length: G.N}, (_, i) => i % n || G.N - i < 2 ? '-' : 'x').join(''); }   // (dotted 8ths from the start of the bar)
+  else if (mt.odd || !tab) {
     const bits = []; (mt.odd ? mt.groups : [4, 4]).forEach(g => { let n = g; while (n > 0) { const k = n === 3 || n > 4 && n % 2 ? 3 : 2; bits.push(k); n -= k; } });
     s = bits.map(k => at(k === 3 ? K.p3 : K.p2)); if (!/x/i.test(s[0]) || !/^x/i.test(s[0]) && r() < 0.5) s[0] = 'x' + s[0].slice(1);
     if (end && tab0(K).e) { const q = Math.max(1, Math.ceil(bits.length / 2)); s = s.slice(0, q).concat(bits.slice(q).map((k, i) => (i ? '-' : 'x') + '-'.repeat(k * 2 - 1))); if (bits.length > 2 && !K.pull) s[s.length - 1] = '.'.repeat(bits[bits.length - 1] * 2); }
@@ -674,7 +747,7 @@ function melodyKindEvents(slots, voicings, key, m, seed, keys, meter) {
   const bars = Math.ceil(total / G.bar - 1e-9), PH = Math.max(1, m.phrase || 2), rep = m.repeat == null ? 0.5 : +m.repeat, cl = (x, a, b) => Math.max(a, Math.min(b, x));
   const M = Object.assign({}, m, {leap: cl((+m.leap || 0) + K.leap, 0, 1), chordTone: +m.chordTone || 0}), phrases = Math.ceil(bars / PH), again = cl(rep * 1.7, 0, 1);
   // the plan: which bar each bar repeats (-1: a new one), and how each phrase ends
-  const plan = [], rh = [], figure = Array.from({length: 16}, (_, i) => i ? Math.floor(r() * 4) : 0);
+  const plan = [], rh = [], figure = Array.from({length: 16}, (_, i) => i ? Math.floor(r() * 4) : 0), figs = K.figs && K.figs[Math.floor(r() * K.figs.length)]; if (figs) figure.forEach((_, i) => { figure[i] = figs[i % figs.length]; });
   for (let b = 0; b < bars; b++) {
     const ph = Math.floor(b / PH), pos = b - ph * PH, end = pos === PH - 1 && PH > 1 || b === bars - 1 || PH === 1 && b % 2 === 1, letter = K.form[ph % K.form.length];
     if (K.copy === 'figure' && b) { plan.push({src: 0, end, pos, ph}); rh.push(rh[0]); continue; }   // one figure all the way: Phrase has no say in it
@@ -697,13 +770,14 @@ function melodyKindEvents(slots, voicings, key, m, seed, keys, meter) {
       const nc = cells[ci + 1], nt = nc ? b * G.bar + nc[0] * G.step : b + 1 < bars ? (b + 1) * G.bar + rh[b + 1][0][0] * G.step : total + rh[0][0][0] * G.step, blue = blueAt(si, strength, Math.max(dur, nt - t));
       const last = ci === cells.length - 1, lastOfPhrase = P.end && last, lastOfAll = lastOfPhrase && b === bars - 1, rootPc = _E.mod12(slots[si].ch.root), ct = p => cs.has(p % 12), ok = p => !blue || !blue(p);
       const near = (l, x) => l.length ? l.reduce((a, p) => Math.abs(p - x) < Math.abs(a - x) ? p : a) : null, tones = cand.filter(ct);
-      const x = (P.pos * N + s) / (PH * N), w = (hi - lo) * Math.min(1, K.width), target = K.copy === 'figure' ? mid : cl(mid + (contourAt(m.contour, x, r, cstate) - 0.5) * w - (K.answer && P.ph % 2 ? (hi - lo) * 0.12 : 0), lo, hi);
+      const x = (P.pos * N + s) / (PH * N), w = (hi - lo) * Math.min(1, K.width), target = K.copy === 'figure' ? mid : cl(mid + (contourAt(m.contour, x, r, cstate) - 0.5) * w - (K.answer && P.ph % 2 ? (hi - lo) * 0.12 : 0) + (K.arc ? (soloArc(b, bars, seed).e - 0.6) * (hi - lo) * K.arc : 0), lo, hi);
       let pick = null;
       if (K.copy === 'figure') {   // the same figure on every chord, on its notes nearest to one place
-        const l = tones.length ? tones : cand, base = l.indexOf(near(l, mid - (hi - lo) * 0.2)), turn = b % 4 === 3 && t >= (b + 0.5) * G.bar && r() < 0.5 ? 1 : 0; pick = l[cl(base + figure[ci % 16] + turn, 0, l.length - 1)];
+        const l = tones.length ? tones : cand, base = l.indexOf(near(l, mid - (hi - lo) * 0.2)), turn = b % 4 === 3 && t >= (b + 0.5) * G.bar && r() < 0.5 ? 1 : 0; pick = l[cl(base + figure[ci % 16] + turn, 0, l.length - 1)]; if (figs && pick === prev) pick = l[cl(base + figure[ci % 16], 0, l.length - 1)];
       } else if (due != null && cand.includes(due) && ok(due)) { pick = due; due = null; }
+      else if (K.arc && !ci) { const l = (tones.length ? tones : cand).filter(p => prev == null || p !== prev && Math.abs(p - prev) <= 9); if (l.length) pick = near(l, lo + (hi - lo) * (0.12 + (K.lifts ? K.lifts[seed % 3] * (1 - b / bars) : 0) + 0.8 * soloArc(b, bars, seed).e) + (r() - 0.5) * 8); }   // a solo climbs: every bar begins where its arc is by now
       else if (ref && ref[ci] != null && !(P.end && (last || cells.length > 3 && ci === cells.length - 2) && P.home !== plan[P.src].home) && !lastOfAll) {   // the tune comes back
-        if (K.copy === 'same' || !ci || prev == null) { pick = near(strength >= 0.6 && tones.length ? tones : cand, ref[ci]); if (K.copy === 'seq' && !ci) pick = null; else if (Math.abs(pick - ref[ci]) > 4) pick = null; }
+        if (K.copy === 'same' || !ci || prev == null) { const to = ref[ci] + (K.arc && ci && ref[0] != null && notes[0] != null ? Math.round((notes[0] - ref[0]) / 12) * 12 : 0); pick = near(strength >= 0.6 && tones.length ? tones : cand, to); if (K.copy === 'seq' && !ci) pick = null; else if (Math.abs(pick - to) > 4) pick = null; }   // (a tune that comes back in a solo comes back where the arc is by then)
         else if (ref[ci - 1] != null) { const l = cand, i = l.indexOf(near(l, prev)), up = ref[ci] - ref[ci - 1], j = l.indexOf(near(l, prev + up)); pick = l[up && j === i ? cl(i + Math.sign(up), 0, l.length - 1) : j]; if (strength >= 0.8 && !ct(pick) && tones.length) pick = near(tones, pick); }
         if (pick != null && (!ok(pick) || lastOfPhrase && !ct(pick) || pick === prev && (same > 1 || ci && ref[ci - 1] != null && ref[ci] !== ref[ci - 1]))) pick = null;   // (and it does not turn into one note said over and over)
       }
@@ -716,7 +790,7 @@ function melodyKindEvents(slots, voicings, key, m, seed, keys, meter) {
         const nsi = t + dur >= starts[si] + slots[si].beats - 1e-6 ? (si + 1) % slots.length : si, onBeat = nc && G.W(nc[0]) >= 0.62;
         if (nsi !== si && nt - t <= 0.5 + 1e-6 && nt < total - 1e-6) {   // the last note before a new chord: a half step (or a step) from the 3rd or 7th it lands on (with a melody scale of its own: only its notes)
           const iv = _E.chordIv(slots[nsi].ch).map(_E.mod12), aim = avail[nsi].filter(p => [3, 4, 10, 11].filter(i => iv.includes(i)).includes(_E.mod12(p - slots[nsi].ch.root))), to = near(aim, prev + dir);
-          if (to != null && Math.abs(to - prev) <= 7) { const c = [to - 1, to + 1, to + 2, to - 2].filter(p => p !== prev && p >= lo && p <= hi && (cand.includes(p) || !m.scale && Math.abs(p - to) === 1)); const q = near(c.filter(p => cand.includes(p)), prev) || near(c, prev); if (q != null) { pick = q; due = to; } }
+          if (to != null && Math.abs(to - prev) <= 7) { const c = [to - 1, to + 1, to + 2, to - 2].filter(p => p !== prev && p >= lo && p <= hi && (cand.includes(p) || !m.scale && Math.abs(p - to) === 1)); const q = K.chrom && near(c.filter(p => Math.abs(p - to) === 1), prev) || near(c.filter(p => cand.includes(p)), prev) || near(c, prev); if (q != null) { pick = q; due = to; } }
         }
         if (pick == null) { const l = cand.filter(p => ok(p) && (dir > 0 ? p > prev : p < prev)); if (dir < 0) l.reverse(); const q = strength >= 0.6 ? l.find(p => ct(p) && Math.abs(p - prev) <= 5) : l[r() < 0.2 && l.length > 1 ? 1 : 0]; if (q != null && Math.abs(q - prev) <= 7) pick = q; }
       }
@@ -727,6 +801,7 @@ function melodyKindEvents(slots, voicings, key, m, seed, keys, meter) {
         const cad = lastOfPhrase && !P.home ? {lastOfPhrase: false, lastOfAll: false, strength: 1.2} : {lastOfPhrase, lastOfAll, strength: K.step && strength < 0.8 ? strength * 0.6 : strength};   // the folk tune steps through the weak beats
         pick = melChoose(cand, cs, Object.assign({m: M, prev, lastInt, target, rootPc, tonic, blue, bias}, cad), r);
       }
+      if (K.move && pick === prev) { const l = (strength >= 0.6 && tones.length > 1 ? tones : cand).filter(p => p !== prev && Math.abs(p - prev) <= 5); if (l.length) pick = near(l, target); }   // (a long note is not said twice)
       lastInt = prev == null ? 0 : pick - prev; if (lastInt) { dir = Math.sign(lastInt); going = dir > 0 ? Math.max(going, 0) + 1 : Math.min(going, 0) - 1; }   // going: how many notes it has gone this way (a line does not turn at once again)
       same = prev === pick ? same + 1 : 0; prev = pick; notes[ci] = pick; wasShort = len === 1;
       if (last && !lastOfPhrase && K.copy !== 'figure' && dur > 2) wasShort = false;
@@ -738,6 +813,145 @@ function melodyKindEvents(slots, voicings, key, m, seed, keys, meter) {
   melFinish(out, m, G, S, bars, meter);
   return m._raw ? out : melLate(out, m);
 }
+/* ---- a solo: one shape for the whole of it. Energy and height grow to a peak at about 70 % and come down to a landing; long sections get one such arc for every eight bars or so.
+   Each bar is cut into pieces: tune (from melodyKindEvents), hold, run, pattern, pedal, rest. The note each piece begins on is chosen first, a chord note; the fast pieces are then built so that they arrive there by step */
+function soloArc(b, bars, seed) {
+  const n = Math.max(1, bars > 12 ? Math.round(bars / 8) : 1), len = bars / n, i = Math.min(n - 1, Math.floor(b / len + 1e-9)), a = Math.round(i * len), z = Math.round((i + 1) * len), x = (b - a) / Math.max(1, z - a);
+  return {e: x < 0.7 ? 0.25 + 0.75 * Math.pow(x / 0.7, 1.3) : 1 - 0.55 * (x - 0.7) / 0.3, peak: z - a > 2 && b === a + Math.min(z - a - 2, Math.round((z - a) * 0.7)) - (z - a > 6 && (seed + i) % 3 === 0 ? 1 : 0), last: b === z - 1};
+}
+function soloEvents(slots, voicings, key, m, seed, keys, meter) {
+  const K = leadKind(m.style), Q = K.solo, G = melGrid(meter, m.feel); if (!slots.length) return [];
+  const S = melSetup(slots, key, m, keys), {starts, total, keyOf, lo, hi, slotAt, chordSets, avail} = S, bars = Math.ceil(total / G.bar - 1e-9), r = mrng(seed * 7919 + 13); r(); r();
+  const mt = _E.meterOf(meter), long = u => u * 60000 / (m._bpm || 120) >= 72, even = !mt.odd && mt.beat === 1, U = Math.abs(G.step - 1 / 3) < 1e-6 ? long(1 / 3) ? 1 / 3 : 0.5 : long(0.25 - Math.min(1, m._sw == null ? +m.swing || 0 : m._sw) / 12) ? 0.25 : even && long(1 / 3) ? 1 / 3 : 0.5,   // (a picked note needs 72 ms: too fast for 16ths, it plays triplets, then 8ths)
+    pulses = mt.odd ? [].concat(...mt.groups.map(g => g > 3 ? Array(g >> 1).fill(1) : [g / 2])) : Array(Math.round(G.bar / mt.beat)).fill(mt.beat), np = pulses.length, at = [0]; pulses.forEach(p => at.push(at[at.length - 1] + p));
+  const cl = (x, a, b) => Math.max(a, Math.min(b, x)), near = (l, x) => l.reduce((a, p) => Math.abs(p - x) < Math.abs(a - x) ? p : a), busy = m.density == null ? 0.55 : +m.density;
+  const ladder = leadLadder(slots, m, S), narrow = Math.min(...ladder.map(l => l.length)) < 7;
+  const base = melodyKindEvents(slots, voicings, key, Object.assign({}, m, {low: lo, high: narrow ? hi : Math.max(lo + 9, hi - 4), locks: null, lockSig: null, swing: 0, pickup: 0, _raw: true}), seed, keys, meter);
+  const tones = t => { const i = slotAt(Math.min(t, total - 1e-6)), l = ladder[i].filter(p => chordSets[i].has(p % 12)); return l.length ? l : ladder[i]; };
+  const height = e => lo + (hi - lo) * (0.22 + 0.48 * e), plan = [];
+  for (let b = 0; b < bars; b++) {
+    if (m._own && !m._own(b)) continue;   // (another player's turn)
+    const A = soloArc(b, bars, seed); const over = !!m._own && b < bars - 1 && !m._own(b + 1);   // (the last bar of its turn)
+    const e = A.e * (Q.from + Q.gain * busy) + (r() - 0.5) * 0.12, end = r() < 0.8 ? b % 2 === 1 : r() < 0.5, pick = l => l[Math.floor(r() * l.length)], fast = () => Q.figs ? pick(Q.figs) : Q.cell ? pick(['seq', 'seq', 'seq', 'run']) : Q.fast ? pick(['seq', 'seq', 'run', 'pedal']) : 'run', half = Math.max(1, np >> 1); let s;
+    if (narrow) s = [A.last ? ['hold', np, 'home'] : ['tune', np]];
+    else if (bars === 1) s = np > 1 && busy > 0.3 ? [[fast(), half], ['hold', np - half, 'home']] : [['hold', np, 'home']];
+    else if (A.last) s = np > 1 && e > (Q.fast ? 0.35 : 0.25) ? pick([[['run', 1], ['hold', np - 1, 'home']], [['run', half], ['hold', np - half, 'home']], np > 2 ? [['hold', 1], ['run', 1], ['hold', np - 2, 'home']] : [['hold', np, 'home']]]) : [['hold', np, 'home']];
+    else if (A.peak) s = np > 1 ? [[Q.fast && busy > 0.35 ? pick(['seq', 'run']) : 'run', Q.fast ? half : 1], ['hold', np - (Q.fast ? half : 1), 'peak']] : [['hold', 1, 'peak']];
+    else if (!Q.fast && np > 1 && soloArc(b + 1, bars, seed).peak) s = [['tune', np - 1], ['run', 1]];
+    else if (e < 0.33 || np < 2) s = [['tune', np]];
+    else if (e < 0.55) s = end ? pick([[['hold', np - 1, 'breath'], ['run', 1]], [['tune', np]], [['run', 1], ['hold', np - 1, 'breath']], np > 2 ? [['tune', half], ['hold', np - half, 'breath']] : [['tune', np]]]) : pick([[['tune', np - 1], ['run', 1]], [['tune', half], ['run', np - half]], [['tune', np]]]);
+    else if (e < 0.78) s = end ? pick([[[fast(), half], ['hold', np - half, 'breath']], [[fast(), np - 1], ['hold', 1, 'breath']], [['hold', 1], [fast(), np - 1]]]) : pick([[['hold', 1], [fast(), np - 1]], [['tune', half], [fast(), np - half]], [[fast(), half], ['tune', np - half]]]);
+    else s = end ? pick([[[fast(), np - 1], ['hold', 1]], [[fast(), half], ['hold', np - half]]]) : pick([[['hold', 1], [fast(), np - 1]], [[fast(), np]], np > 2 ? [['run', half], [fast(), np - half]] : [[fast(), np]]]);
+    if (over && np > 1 && !narrow && !A.peak && !A.last) { const go = np > 2 && r() < 0.5 ? np - 1 : half; s = [[e < 0.33 && r() < 0.6 ? 'tune' : fast(), go], ['hold', np - go, 'breath']]; }   // a turn ends on a note that is held, after some movement
+    if (Q.figs && !narrow) { const quick = figUnit(m, 'tap', G, even, 1) < 0.5; s.forEach(x => { if (K.tap ? quick && (x[0] === 'run' || x[0] === 'seq') : x[0] === 'run' && r() < 0.5) x[0] = K.tap ? 'tap' : 'sweep'; if (K.tap && !quick && x[0] === 'tap') x[0] = 'run'; }); s = s.reduce((l, x) => { const y = l[l.length - 1]; if (x[0] === 'tap' && y && y[0] === 'tap') y[1] += x[1]; else l.push(x.slice()); return l; }, []); }   // (a tapping player who cannot tap that fast plays runs)
+    let q = 0; s.forEach(([type, n, tag]) => { const t = b * G.bar + at[q], z = Math.min(total, b * G.bar + at[q + n]); q += n; if (t < total - 1e-6) plan.push({type, t, z, u: type === 'tap' || type === 'sweep' ? figUnit(m, type, G, even, A.e) : U, tag: tag || '', e: A.e, own: type === 'tune' ? base.filter(x => x[0] >= t - 1e-6 && x[0] < z - 1e-6) : null}); });
+  }
+  // (a tune of a very fast solo leaves out the 16ths nobody could pick; the note before them lasts longer)
+  if (!long(0.25 - Math.min(1, m._sw == null ? +m.swing || 0 : m._sw) / 12)) plan.forEach(g => { if (g.own) g.own = g.own.reduce((l, x) => { const q = l[l.length - 1]; if (q && x[0] - q[0] < 0.26) q[1] = Math.max(q[1], x[0] + x[1] - q[0]); else l.push(x.slice()); return l; }, []); });
+  plan.forEach(g => { if (g.own && !g.own.length) { g.type = 'hold'; g.own = null; } });
+  // a held note after a run lands with the band: on its accent (m._acc) an 8th before or after, if there is none here
+  const acc = m._acc || [], hits = t => acc.some(x => Math.abs(x - t) < 0.06);
+  plan.forEach((g, i) => { const q = plan[i - 1]; if (g.type !== 'hold' || !q || q.own || q.type === 'hold' || hits(g.t)) return; const to = [g.t - 0.5, g.t + 0.5].find(t => hits(t) && t - q.t > 0.9 && g.z - t > 0.9 && (w => Math.abs((t - q.t) / w - Math.round((t - q.t) / w)) < 1e-6)(q.type === 'tap' ? q.u * tapSize(q.u, even, 0) : q.u)); if (to != null) q.z = g.t = to; });
+  // where each piece begins
+  const pk = plan.find(g => g.tag === 'peak'), high = pk ? tones(pk.t).slice(-2) : [hi], top = high.length > 1 && high[1] - high[0] < 4 && r() < 0.4 ? high[0] : high[high.length - 1]; let prev = null;
+  plan.forEach((g, gi) => {
+    const was = plan[gi - 1], runs = x => x && !x.own && x.type !== 'hold';
+    if (g.own && prev != null) { const d = g.own[0][2] - prev, sh = d > 9 ? -12 : d < -9 ? 12 : 0; if (sh && g.own.every(x => x[2] + sh >= lo && x[2] + sh <= hi)) g.own = g.own.map(x => [x[0], x[1], x[2] + sh, x[3]]); }   // (a tune takes over near the note before it)
+    if (runs(g) && prev != null && !runs(was)) { g.a = prev; return; }   // (it starts beside the note before: what it reaches is chosen next)
+    if (g.own) { g.a = g.own[0][2]; prev = g.own[g.own.length - 1][2]; return; }
+    const l = tones(g.t), root = keyOf(slotAt(g.t)).root % 12, reach = runs(was) && (was.z - was.t) / U < 5 ? 7 : 9, home = l.filter(p => p % 12 === root), use = g.tag === 'home' && home.length ? home : l.filter(p => p < top - 2).length && g.tag !== 'peak' ? l.filter(p => p < top - 2) : l, want = g.tag === 'peak' ? (g === pk ? top : near(tones(g.t), top)) : g.tag === 'home' && prev != null ? prev - 1 - r() * 9 : height(g.e) + (r() - 0.5) * 6;
+    let a = near(use, g.tag === 'peak' || prev == null ? want : cl(want, prev - reach, prev + reach)); if (!g.tag && r() < 0.45) { const o = use.filter(p => p !== a && Math.abs(p - a) <= 5 && (prev == null || Math.abs(p - prev) <= reach)); if (o.length) a = o[Math.floor(r() * o.length)]; } if (a === prev && !g.tag) { const o = use.filter(p => p !== prev && Math.abs(p - prev) <= 7); if (o.length) a = near(o, want); } g.a = a; prev = a; });
+  const out = []; let was = null;
+  plan.forEach((g, gi) => {
+    const nx = plan[gi + 1], loud = (m.vel || 96) - 4 + Math.round(g.e * 18), put = (t, d, p, v) => { out.push([t, d, p, cl(Math.round(v + (r() * 2 - 1) * 16 * (m.human || 0)), 1, 127)]); was = p; };
+    if (g.own) return g.own.forEach(x => { put(x[0], Math.min(x[1], g.z - x[0]), x[2], x[3]); });
+    if (g.type === 'hold') { const d = g.z - g.t; return put(g.t, d - (g.tag === 'breath' || g.tag === 'home' ? Math.min(1, d / 3) : 0.05), g.a, loud + (g.tag === 'peak' ? 10 : 4)); }
+    if (g.type === 'tap') return tapLine({t: g.t, n: Math.round((g.z - g.t) / g.u), u: g.u, size: tapSize(g.u, even, Math.round((g.z - g.t) / g.u)), tones: x => { const c = tones(x), l = c.filter(p => p < top); return l.length > 3 ? l : c; }, steps: x => ladder[slotAt(x)].filter(p => p < top), want: height(g.e) + 5, was, to: nx ? nx.a : null, r}).forEach(x => put(x[0], g.u, x[1], loud - (at.some(a => Math.abs((x[0] % G.bar) - a) < 1e-6) ? 0 : 8)));
+    const U = g.u, sweep = g.type === 'sweep', L = sweep ? tones(g.t) : ladder[slotAt(g.t)], ix = p => L.indexOf(near(L, p)), n = Math.round((g.z - g.t) / U), P0 = was == null ? ix(g.a) : ix(was), cap = Math.max(4, L.filter(p => p < top - (nx && nx.tag === 'peak' ? 0 : 2)).length - 1), Z = Math.min(cap + 1, ix(nx ? nx.a : was == null ? g.a : was)), inside = i => i >= 0 && i <= cap; let line = null;
+    // a pattern: three or four notes, moved a step each time. Of all that fit the range and arrive next to the coming note: the one that begins nearest; six groups at most
+    if (g.type === 'seq') { const sizes = Q.cell ? [G.step === U && U > 0.3 || mt.beat === 1.5 ? 4 : 3] : G.step === U && U > 0.3 || mt.beat === 1.5 ? [3] : [3, 4, 4]; let best = null;
+      const size = sizes[Math.floor(r() * sizes.length)], figs = Q.cell && size === 3 ? [[0, 1, 2], [2, 1, 0], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [0, 1, 3], [3, 1, 0], [3, 2, 0], [0, 3, 2]] : size === 3 ? [[0, 1, 2], [2, 1, 0], [0, 2, 1]] : [[0, 1, 2, 3], [3, 2, 1, 0], [0, 2, 1, 3], [2, 1, 0, 1]];
+      if (n / size <= 6) figs.forEach(f => (Q.cell ? [0] : [1, -1]).forEach(dir => (Q.cell ? [1, -1, 2, -2] : [1, -1]).forEach(side => { const l = []; for (let k = 0; k < n; k++) l.push(dir * Math.floor(k / size) + f[k % size]); const sh = Z + side - l[n - 1], q = l.map(i => i + sh); if (!q.every(inside) || q.some((i, k) => k && i === q[k - 1]) || q[0] === P0 || Math.abs(q[0] - P0) > 5) return; const c = Math.abs(q[0] - P0) + r() * (Q.cell ? 9 : 3); if (!best || c < best.c) best = {c, q}; })));
+      if (best) line = best.q; }
+    if (g.type === 'pedal') { const l = tones(g.t).filter(p => ix(p) + 3 <= cap), ped = l.length ? ix(near(l, was == null ? g.a : was - 2)) : -1, way = [[3, 2, 1, 2], [1, 2, 3, 2], [3, 2, 3, 1]][Math.floor(r() * 3)]; if (ped >= 0 && n <= 16 && n > 4 && Math.abs(ped + way[0] - P0) <= 5 && Math.abs(Z - ped) <= 5) line = Array.from({length: n}, (_, k) => k % 2 ? ped : ped + way[(k >> 1) % 4]); }
+    // a run: steps only, one or two turns, next to the note before at its start and to the coming one at its end, better from the side it comes from
+    if (!line) { const from = Math.min(P0, cap + 1), side = Math.sign(from - Z); let best = null;
+      for (const s of [1, -1, 2, -2]) for (const z of [1, -1]) for (const d of [1, -1]) for (let k = 1; k <= n; k++) for (let j = k; j <= n; j++) {
+        const q0 = from + s, e1 = q0 + d * (k - 1), e2 = e1 - d * (j - k), e3 = e2 + d * (n - j); if (e3 !== Z + z || ![q0, e1, e2, e3].every(inside)) continue;
+        const c = (k < n ? 1 : 0) + (j < n ? 1.5 : 0) + (j < n && (j - k < 2 || n - j < 2) || k < n && (k < 2 || n - k < 2) ? 1.5 : 0) + (Math.abs(s) > 1 ? 0.5 : 0) + (z !== side ? 1 : 0) + r() * 1.6; if (!best || c < best.c) best = {c, q0, d, k, j}; }
+      if (best) { line = []; let i = best.q0; for (let x = 0; x < n; x++) { line.push(i); i += x + 1 < best.k || x + 1 >= best.j ? best.d : -best.d; } }
+      else if (sweep && cap > 1) { let far = null; for (const e of [1, -1]) for (const d0 of [1, -1]) { let i = Z + e, d = d0; if (!inside(i)) continue; const q = [i]; while (q.length < n) { if (!inside(i + d)) d = -d; i += d; q.unshift(i); } const c = Math.abs(q[0] - P0) + (q[0] === P0 ? 9 : 0); if (!far || c < far.c) far = {c, q}; } line = far ? far.q : Array.from({length: n}, (_, k) => k % 2); }   // (up and down the strings, to arrive beside the coming note)
+      else if (Math.abs(Z - from) > n) line = Array.from({length: n}, (_, k) => cl(Math.round(from + (Z - from) * (k + 1) / (n + 1)), 0, cap));   // (too far for steps)
+      else { let i = cl(from, 0, cap), d = Z >= i ? 1 : -1; line = []; for (let x = 0; x < n; x++) { if (!inside(i + d)) d = -d; i += d; line.push(i); } } }   // (hardly any room: up and down the ladder)
+    line.forEach((i, k) => { const t = g.t + k * U, W = sweep ? tones(t) : ladder[slotAt(t)]; let p = near(W, L[cl(i, 0, L.length - 1)]); if (p === was) { const o = W.filter(x => x !== was && x < top); if (o.length) p = near(o, was + ((line[k + 1] == null ? i : line[k + 1]) >= i ? 1 : -1)); } if (t < total - 1e-6) put(t, Math.min(U, total - t), p, loud - (at.some(a => Math.abs((t % G.bar) - a) < 1e-6) ? 0 : 9)); });
+  });
+  melFinish(out, m, G, S, bars, meter);
+  return out;
+}
+// natural minor with its seventh raised: not over a chord with the lowered one, nor over the major chord on the sixth (cs: the chord's pitch classes)
+function leadHarm(key, cs) { const pcs = new Set(_E.scalePcs(key)), has = d => cs.has((key.root + d) % 12); return pcs.size === 7 && [2, 3, 7, 8, 10].every(d => pcs.has((key.root + d) % 12)) && !has(10) && !(has(3) && has(8)); }
+// the ladder of each chord for the moving notes of a lead: the scale, with a chord note from outside it in place of its neighbour
+function leadLadder(slots, m, S) {
+  const {keyOf, lo, hi, chordSets, avail} = S, harm = (leadKind(m.style) || {}).harm, own = slots.map((_, i) => melScale(keyOf(i), m));
+  return slots.map((_, i) => { const sc = own[i] ? own[i].pcs : new Set(_E.scalePcs(keyOf(i))), deg = d => (keyOf(i).root + d) % 12; if (harm && !own[i] && leadHarm(keyOf(i), chordSets[i])) { sc.delete(deg(10)); sc.add(deg(11)); } const out = [...chordSets[i]].filter(c => !sc.has(c)), l = [], root = keyOf(i).root, keep = c => [0, 7].includes((c - root + 12) % 12), gone = new Set(out.map(o => { const d = (o + 11) % 12, u = (o + 1) % 12; return sc.has(d) && !keep(d) || !sc.has(u) ? d : u; })); for (let p = lo; p <= hi; p++) { const c = p % 12; if (chordSets[i].has(c) || sc.has(c) && !gone.has(c)) l.push(p); } return l.length > 4 ? l : avail[i]; });
+}
+// how fast a sweep or a tapped figure goes, in beats: the fastest that the guitar sound still speaks (m._tapMs, m._sweepMs; Swing shortens every other 16th), one step slower where the solo is still quiet
+function figUnit(m, type, G, even, e) {
+  const min = (type === 'tap' ? m._tapMs || 70 : m._sweepMs || 80), trip = Math.abs(G.step - 1 / 3) < 1e-6, l = !even ? [0.25, 0.5] : trip ? [1 / 6, 1 / 3, 0.5] : [1 / 6, 0.25, 1 / 3, 0.5];
+  const of = k => l.find(u => (u === 0.25 ? u - Math.min(2, m._sw || 0) / 24 : u) * 60000 / (m._bpm || 120) >= min * k) || 0.5, slow = of(1.35); return e < 0.45 && slow < 0.5 ? slow : of(1);
+}
+// notes in a tapped figure: four 16ths to a beat, otherwise three
+const tapSize = (u, even, n) => (Math.abs(u - 0.25) < 1e-6 && (even || n % 3) ? 4 : 3);
+// a tapped line: the two lower notes stay while the chord does, the tapped one moves every one or two figures, and after two beats the hand may take the chord's next shape. No note twice in a row, not at its ends either
+function tapLine({t, n, u, size, tones, steps, want, was, to, r}) {
+  const figs = size === 4 ? [[2, 0, 1, 0], [2, 1, 0, 1], [0, 1, 2, 1]] : [[2, 0, 1], [2, 0, 1], [0, 1, 2], [2, 1, 0]], first = Math.floor(r() * figs.length), turn = r() < 0.6 ? 1 : 2, long = Math.max(1, Math.round(2 / (u * size))) * size, out = []; let old = null;
+  for (let k = 0; k < n;) { const x0 = t + k * u, c = tones(x0), key = c.join(); let z = k + 1; while (z < n && z - k < long && tones(t + z * u).join() === key) z++;
+    const q = out.length ? out[out.length - 1][1] : was; let best = null;
+    const add = (l, up, extra) => figs.forEach((f, fi) => { const p = []; for (let i = 0; i < z - k; i++) { const g = Math.floor(i / size); p.push(f[i % size] === 2 && up != null && Math.floor(g / turn) % 2 ? up : l[f[i % size]]); }
+      const twice = p.filter((y, i) => y === (i ? p[i - 1] : q)).length + (z === n && p[p.length - 1] === to ? 1 : 0), cost = extra + twice * 30 + (z === n && to != null ? Math.max(0, Math.abs(p[p.length - 1] - to) - 7) * 0.7 : 0) + (fi === first || figs[fi] === figs[first] ? 0 : 2.5); if (!best || cost < best.cost) best = {cost, p, l}; });
+    for (const a of c) for (const b of c) for (const h of c) { if (b - a < 3 || b - a > 5 || h - b < 3 || h - a > 12) continue; const up = c.find(p => p > h && p - a <= 14) || steps(x0).find(p => p > h && p - a <= 14);
+      add([a, b, h], up, Math.abs(h - want) + (old ? Math.abs(a - old[0]) * 0.6 + (old.join() === [a, b, h].join() ? 3 : 0) : 0) + (h - a < 7 ? 2 : 0) + (q != null && !out.length && Math.abs(h - q) > 9 ? 4 : 0) + r()); }
+    if (!best) add([c[0], c[c.length >> 1], c[c.length - 1]], null, 0);
+    old = best.l; best.p.forEach((p, i) => out.push([x0 + i * u, p])); k = z; }
+  return out;
+}
+/* ---- short phrases for a lead that answers or fills: one for each window [{t, z, land}] (straight beats). Each has a few moving notes that arrive by step at a note of the chord, which is held;
+   land: it arrives on z, the start of the next bar. Every second phrase may come back with the same rhythm and shape, and comes home */
+function phraseEvents(slots, voicings, key, m, seed, keys, meter) {
+  const K = leadKind(m.style), Q = K.solo || {}, G = melGrid(meter, m.feel); if (!slots.length) return [];
+  const S = melSetup(slots, key, m, keys), {starts, total, keyOf, lo, hi, slotAt, chordSets, avail, blueAt} = S, ladder = leadLadder(slots, m, S).map((l, i) => { const c = K.ring || K.straight ? l.filter(p => chordSets[i].has(p % 12)) : l; return c.length > 4 ? c : l; }), beat = [3, 6].includes(G.bar) && meter !== '3/4' ? 1.5 : 1, bars = Math.ceil(total / G.bar - 1e-9), r = mrng(seed * 6151 + 29); r(); r();
+  const cl = (x, a, b) => Math.max(a, Math.min(b, x)), near = (l, x) => l.reduce((a, p) => Math.abs(p - x) < Math.abs(a - x) ? p : a), long = u => u * 60000 / (m._bpm || 120) >= 72, busy = cl(m.density == null ? 0.5 : +m.density, 0, 1), sixteenth = long(0.25 - Math.min(1, +m._sw || 0) / 12);
+  const trip = Math.abs(G.step - 1 / 3) < 1e-6, U = K.straight ? 0.75 : K.mute && !trip && sixteenth ? 0.25 : trip ? long(1 / 3) ? 1 / 3 : 0.5 : Q.fast && sixteenth ? 0.25 : 0.5, per = Math.max(1, Math.round((trip && U < 0.5 ? 1 : 0.5) / U)), out = [], W = [];
+  // a long window is two phrases, or more
+  m._wins.forEach(w => { const t = trip ? Math.ceil(w.t - 1e-6) : w.t, n = Math.max(1, Math.round((w.z - t) / 4)); for (let k = 0; k < n; k++) { const at = q => !q ? t : q === n ? w.z : Math.round(t + (w.z - t) * q / n), a = at(k), z = at(k + 1); if (z - a > 0.9) W.push({t: a, z, land: !!w.land && k === n - 1 && w.z < total - 0.5}); } });
+  let last = null, prev = null, shape = null;
+  W.forEach((w, wi) => {
+    const room = Math.max(1, Math.floor(((w.land ? w.z : w.z - cl((w.z - w.t) * 0.4, 0.5, 2)) - w.t) / U + 1e-6)), again = shape && shape.room === room && r() < 0.6;
+    let n = again ? shape.n : cl(Math.round((room * (0.35 + 0.65 * busy) + (r() - 0.5) * 1.5) / per) * per, Math.min(per, room), room); if (n % per) n = room;
+    const a = w.land ? w.z - n * U : w.t, tl = a + n * U, si = slotAt(Math.min(tl, total - 1e-6)), L = ladder[si], tones = L.filter(p => chordSets[si].has(p % 12)), c = tones.length ? tones : L, root = keyOf(si).root % 12, homes = c.filter(p => p % 12 === root), home = (wi % 2 || wi === W.length - 1) && homes.length;
+    const want = lo + (hi - lo) * (0.35 + (wi % 3 === 2 ? 0.3 : 0.1) + (r() - 0.5) * 0.35), end = near(home ? homes : c, last == null ? want : cl(want, last - 9, last + 9)), Z = L.indexOf(near(L, end));
+    // the rhythm: a slow player leaves notes out and lets the one before ring, a busy one splits some 8ths
+    const on = again ? shape.on : Array.from({length: n}, (_, i) => !i || U < 0.5 && !K.mute || K.straight || K.line && r() < 0.9 || r() < 0.45 + busy * 0.8), split = again ? shape.split : on.map(() => U === 0.5 && !trip && sixteenth && busy > 0.55 && r() < (busy - 0.45) * 0.7);
+    if (K.tap) { const ne = beat, ev = beat === 1 && !_E.meterOf(meter).odd, u = figUnit(m, 'tap', G, ev, 1), len = Math.max(ne, Math.round((tl - w.t) * (0.45 + 0.55 * busy) / ne) * ne), s = Math.max(w.t, tl - len), size = tapSize(u, ev, Math.round((tl - s) / u)), k = Math.floor((tl - s) / u / size + 1e-6) * size; if (k > 2 && u < 0.5) { const o = out[out.length - 1]; if (o && Math.abs(o[0] - tl + k * u) < 0.05) out.pop(); const l = tapLine({t: tl - k * u, n: k, u, size, steps: x => ladder[slotAt(Math.min(x, total - 1e-6))], tones: x => { const j = slotAt(Math.min(x, total - 1e-6)), q = ladder[j].filter(p => chordSets[j].has(p % 12)); return q.length > 2 ? q : ladder[j]; }, want: want + 6, was: out.length ? out[out.length - 1][2] : null, to: end, r}).filter(x => x[0] >= w.t - 1e-6);
+      l.forEach(x => out.push([x[0], u * 0.96, x[1], Math.round(cl((m.vel || 96) + (x[0] % 1 < 1e-6 ? 2 : -5), 1, 127))])); if (tl < total - 0.05) out.push([tl, Math.max(0.1, w.land ? Math.min(total, tl + 1) - tl : w.z - tl - 0.05), end, Math.min(127, (m.vel || 96) + 8)]); shape = null; last = prev = end; return; } }
+    const write = q => { const notes = []; q.forEach((ix, i) => { if (!on[i]) return; const t = a + i * U, sj = slotAt(Math.min(t, total - 1e-6)); let x = i + 1; while (x < n && !on[x]) x++;
+        const blue = blueAt(sj, !i || Math.abs(t / beat - Math.round(t / beat)) < 0.02 ? 1 : 0, (x - i) * U), A = ladder[sj].filter(p => !blue || !blue(p)), to = x < n ? L[q[x]] : end, p = near(A.length ? A : avail[sj], L[ix]); if (notes.length && notes[notes.length - 1][2] === p) return; notes.push([t, 0, p, 0]);
+        if (split[i] && to !== p) { const mid = A.filter(y => y !== p && y !== to && Math.abs(y - p) <= 4); if (mid.length) notes.push([t + 0.25, 0, near(mid, to > p ? p + 2 : p - 2), 0]); } });
+      while (notes.length && notes[notes.length - 1][2] === end) notes.pop(); return notes; };
+    // the way there, in steps from the landing: down, up, over the top, from below and back, around it. A way with a leap in it is the last choice
+    const back = i => n - 1 - i, half = Math.max(1, Math.ceil(n / 2)), turn = i => { const j = back(i); return j < half ? j + 1 : Math.max(1, 2 * half - 1 - j); }, ways = [i => back(i) + 1, i => -back(i) - 1, turn, i => -turn(i), i => (back(i) % 2 ? 2 : 1) * (back(i) % 4 < 2 ? 1 : -1)];
+    let best = null; ways.forEach((f, k) => { const q = Array.from({length: n}, (_, i) => Z + f(i)); if (n > 7 && k < 2 || !q.every(i => i >= 0 && i < L.length)) return; const notes = write(q), wide = notes.concat([[0, 0, end]]).filter((e, i, l) => i && Math.abs(e[2] - l[i - 1][2]) > 5).length, jump = prev == null || !notes.length ? 0 : Math.abs(notes[0][2] - prev), cost = wide * 6 + (notes.length ? 0 : 3) + (again && k === shape.k ? -2 : 0) + (jump === 0 ? 1.5 : jump > 9 ? 4 : jump * 0.08) + (k === 4 ? 0.6 : 0) + r() * 1.6; if (!best || cost < best.cost) best = {cost, k, notes}; });
+    if (!best) { let i = Z, d = Z > L.length / 2 ? -1 : 1; const q = []; for (let k = 0; k < n; k++) { if (i + d < 0 || i + d >= L.length) d = -d; i = cl(i + d, 0, L.length - 1); q.unshift(i); } best = {k: -1, notes: write(q)}; }
+    if (K.line && best.notes.length > 1) { const l = best.notes, q = l[l.length - 1], w = l[l.length - 2][2], up = w > end ? 1 : -1, x = [end + up, end - up].find(p => p !== w && p >= lo && p <= hi); if (tl - q[0] <= 0.5 + 1e-6 && x != null) q[2] = x; }   // (into the landing by a half step)
+    const notes = best.notes; shape = {room, n, k: best.k, on, split};
+    notes.push([tl, 0, end, 1]); last = end; prev = end;
+    notes.forEach((e, i) => { const x = notes[i + 1], z = x ? x[0] : w.land ? Math.min(total, tl + 1) : w.z; if (e[0] >= total - 0.05) return;
+      out.push([e[0], Math.max(0.1, x ? (z - e[0]) * 0.96 : z - e[0] - 0.05), e[2], Math.round(cl((m.vel || 96) + (e[3] ? 8 : e[0] % 1 < 1e-6 ? 2 : -5) + (r() * 2 - 1) * 16 * (m.human || 0), 1, 127))]); });
+  });
+  for (let i = out.length - 1; i > 0; i--) if (Math.abs(out[i][0] - out[i - 1][0]) < 0.05) out.splice(i, 1);   // (a phrase that begins where the one before lands: the landing is its first note)
+  melFinish(out, m, G, S, bars, meter);
+  return out;
+}
 // behind the beat. Not when m._raw: locked bars are kept straight, like with Swing, and with Lock groove the page swings and pushes the straight line first
 function melLate(out, m) {
   const K = m && m.rsrc !== 'grid' && melKind(m.style);
@@ -746,6 +960,8 @@ function melLate(out, m) {
 }
 function melodyEvents(slots, voicings, key, m, seed, keys, meter) {
   if (m && m.rsrc === 'grid') return melodyGridEvents(slots, voicings, key, m, seed, keys, meter);
+  if (m && m._wins && leadKind(m.style)) return phraseEvents(slots, voicings, key, m, seed, keys, meter);
+  if (m && (leadKind(m.style) || {}).solo) return soloEvents(slots, voicings, key, m, seed, keys, meter);
   if (m && melKind(m.style)) return melodyKindEvents(slots, voicings, key, m, seed, keys, meter);
   const G = melGrid(meter, m.feel), N = G.N;
   if (!slots.length) return [];
@@ -882,5 +1098,5 @@ function lineEvents(slots, voicings, key, M, keys, meter) {
   return melodyEvents(slots, voicings, key, M.mel, M.seed, keys, meter);
 }
 
-const Melody = {GTR_PICKS, gtrPick, SG: {STEP: SG_STEP, ROLES: SG_ROLES, ROLE_NAMES: SG_ROLE_NAMES, BASS_PRESETS: SG_BASS_PRESETS, MEL_PRESETS: SG_MEL_PRESETS, info: sgInfo, presets: sgPresets, preset: sgPreset, norm: sgNorm, out: sgOut, cells: sgCells, shift: sgShift, setBars: sgSetBars, regrid: sgRegrid, fromPattern: sgFromPattern, clear: sgClear, mutate: sgMutate, setStep: sgSetStep}, melodyGridEvents, melGrid, STEP_PRESETS, stepPreset, stepMutate, stepRandom, RATES, RATE, ARP_PATTERNS, CONTOURS, MEL_STYLES, MEL_KINDS, melKind, melLate, MEL_SCALES, melScale, MEL_DEFAULTS, euclid, arpEvents, arpLoopForChord, melodyEvents, chordEvents, lineEvents, slotStarts};
+const Melody = {leadHarm, GTR_PICKS, gtrPick, SG: {STEP: SG_STEP, ROLES: SG_ROLES, ROLE_NAMES: SG_ROLE_NAMES, BASS_PRESETS: SG_BASS_PRESETS, MEL_PRESETS: SG_MEL_PRESETS, info: sgInfo, presets: sgPresets, preset: sgPreset, norm: sgNorm, out: sgOut, cells: sgCells, shift: sgShift, setBars: sgSetBars, regrid: sgRegrid, fromPattern: sgFromPattern, clear: sgClear, mutate: sgMutate, setStep: sgSetStep}, melodyGridEvents, melGrid, STEP_PRESETS, stepPreset, stepMutate, stepRandom, RATES, RATE, ARP_PATTERNS, CONTOURS, MEL_STYLES, MEL_KINDS, LEAD_KINDS, leadKind, melKind, melLate, MEL_SCALES, melScale, MEL_DEFAULTS, euclid, arpEvents, arpLoopForChord, melodyEvents, chordEvents, lineEvents, slotStarts};
 if (typeof module !== 'undefined') module.exports = Melody;

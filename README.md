@@ -40,7 +40,8 @@ If it is not listed, right-click the downloaded zip, choose *Properties*, tick *
 
 - 74 chord templates by genre, a progression generator, 8 voicing styles with voice leading, and a "Why?" that explains each chord
 - "Idea": a full loop in one click
-- Guitar in 39 styles, 36 ready-made riffs and a riff editor. One click turns a riff into an open chorus or a half-time breakdown, and a second guitar plays along in harmony (thirds, fifths, sixths, an octave up) or has a part of its own. It can send the articulation and string notes of Odin 3 and Odin X
+- Guitar in 40 styles, 36 ready-made riffs and a riff editor. One click turns a riff into an open chorus or a half-time breakdown, and a second guitar plays along in harmony (thirds, fifths, sixths, an octave up), doubles the first, or has a part of its own. It can send the articulation and string notes of Odin 3 and Odin X
+- Lead guitar in 15 styles, from metal solos and blues to pop hooks, soul, jazz and country, with bends, slides and vibrato. It plays throughout, answers the melody or adds fills, and a second lead joins in harmony or takes turns. Works with a synth too. Paint your own line on a grid, or start from one of 35 line-ups
 - A bass guitar player in 12 feels, plus synth basses. It can send the articulations of EZbass and the SubMission Audio basses
 - 35 drum grooves with fills, dragged out as MIDI, with drum maps for General MIDI and EZdrummer 3
 - 17 two-hand piano styles, melodies, and an arpeggiator with its own step sequencer
@@ -50,7 +51,7 @@ If it is not listed, right-click the downloaded zip, choose *Properties*, tick *
 ![ChordWorks, the Drums tab](images/drums.png)
 
 ## Good to know
-- Each part has its own MIDI channel: 1 chords, 2 bass, 3 melody or arp, 4 guitar, 5 second guitar.
+- Each part has its own MIDI channel: 1 chords, 2 bass, 3 melody or arp, 4 guitar, 5 second guitar, 6 lead guitar, 7 second lead.
 - Press Play in ChordWorks first, then in your music program.
 - Drums are dragged into the project, not played live.
 - Not in the plugin: writing clips by itself (drag them instead), reading MIDI from the project, and following the project's key.

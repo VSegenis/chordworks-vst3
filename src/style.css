@@ -780,7 +780,7 @@ main{overflow:hidden}
 .riffcard .row{flex-wrap:wrap;gap:6px;align-items:center}
 .riffcard .barstrip{padding:0;border:0}
 .riffcard .gshint{color:var(--tx3);font-size:11px;line-height:1.3}
-.rfgrid{display:grid;gap:8px}.rfgrid.many{gap:6px}
+.rfgrid{display:grid;gap:8px}.rfgrid.off,.rftab.off{opacity:.4}.rf.cannot{opacity:.55;border-style:dashed}.ldnotes .rfn{font-size:9px;letter-spacing:-.3px;overflow:hidden}.ldbars{flex-wrap:wrap}.rfgrid.many{gap:6px}
 .rfcells{display:grid;gap:2px}
 .rf{height:34px;padding:0;min-width:0;font-size:11px;border-radius:3px;background:#24262a;border-color:#30333a;color:#1b1b1b;touch-action:none;user-select:none;overflow:hidden}
 .rfnotes{margin-top:2px;min-height:17px}.rfn{height:17px;padding:0;min-width:0;font-size:10px;line-height:1;border-radius:3px;background:transparent;border-color:transparent;color:var(--tx3)}.rfn.on{background:#3a3428;border-color:#d9a552;color:#f0c987}
@@ -818,3 +818,18 @@ main{overflow:hidden}
 .drumroll svg{width:100%;background:#1b1c1f}
 .drumroll .names span{display:block;height:17px;line-height:17px;font-size:11px;color:var(--tx3)}
 main:has(.drumgrid) .rhright{overflow-y:auto}
+
+/* the band: four guitars and their line-up */
+.bandcard select{flex:1;min-width:0}
+.seats{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
+.seat{display:flex;align-items:stretch;min-width:0;border:1px solid var(--line2);border-radius:6px;background:var(--panel2);overflow:hidden;--sc:#9db4d8}
+.seat.s-g2{--sc:#5fd38d}.seat.s-lead{--sc:#ffb547}.seat.s-lead2{--sc:#ff7a59}
+.seat.on{border-color:var(--sc)}
+.seat button{border:0;border-radius:0;background:transparent}
+.sdot{width:30px;flex:none;padding:0;display:flex;align-items:center;justify-content:center}
+.sdot::before{content:"";width:11px;height:11px;border-radius:50%;background:var(--sc);border:1.5px solid var(--sc);box-sizing:border-box}
+.seat.off .sdot::before{background:transparent;border-color:var(--tx3)}
+.sname{flex:1;min-width:0;text-align:left;padding:6px 6px 6px 0;display:flex;flex-direction:column;gap:2px}
+.sname b{font-size:12px}
+.sname span{color:var(--tx2);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.seat.off b,.seat.off span{color:var(--tx3)}

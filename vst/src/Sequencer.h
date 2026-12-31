@@ -11,12 +11,14 @@ struct Loop
 {
     struct Ev { double t; int p, v; };                  // beats from the start of the loop, encoded pitch, velocity (0: the end of a note)
     struct Note { double a, z; int p, v; };
+    struct Bend { double t; int ch, v; };               // the pitch wheel: 0 to 16383, 8192 in the middle
     double total = 0;
     std::vector<double> marks;                          // where each chord begins
     std::vector<Ev> evs;
     std::vector<Note> notes;
+    std::vector<Bend> bends;
 
-    // args as the page sends them: total, how many marks, marks …, how many events, (time, length, pitch, velocity) …
+    // args as the page sends them: total, how many marks, marks …, how many events, (time, length, pitch, velocity) …, and for a line with bends: how many, (time, block, value) …
     static Loop read (const juce::Array<juce::var>& a)
     {
         Loop l; int i = 0; auto next = [&] { return i < a.size() ? (double) a[i++] : 0.0; };
@@ -27,15 +29,27 @@ struct Loop
         for (int k = 0; k < ne && i + 3 < a.size(); ++k)
         {
             const double t = next(), d = next(); const int p = (int) next(), v = juce::jlimit (1, 127, (int) next());
-            if (! std::isfinite (t) || ! std::isfinite (d) || t < 0 || t >= l.total || p < 0 || p > 5247) continue;
+            if (! std::isfinite (t) || ! std::isfinite (d) || t < 0 || t >= l.total || p < 0 || p >= codes) continue;
             // a note ends before the loop does: past its end it would cut the same note starting again
             double z = juce::jmin (t + juce::jmax (0.01, d) - 0.003, juce::jmax (t + 0.005, l.total - 0.002));
             if (z >= l.total) z = (t + l.total) / 2;      // (a note in the loop's last moment: an end past the loop's would never come)
             l.notes.push_back ({ t, z, p, v }); l.evs.push_back ({ t, p, v }); l.evs.push_back ({ z, p, 0 });
         }
         std::stable_sort (l.evs.begin(), l.evs.end(), [] (const Ev& x, const Ev& y) { return x.t != y.t ? x.t < y.t : (x.v == 0) > (y.v == 0); });
+        const int nw = juce::jlimit (0, 500000, (int) next());
+        for (int k = 0; k < nw && i + 2 < a.size(); ++k)
+        {
+            const double t = next(); const int b = (int) next(), v = juce::jlimit (0, 16383, (int) next());
+            if (std::isfinite (t) && t >= 0 && t < l.total && b >= 0 && b <= 56) l.bends.push_back ({ t, channel (b << 7), v });
+        }
+        std::stable_sort (l.bends.begin(), l.bends.end(), [] (const Bend& x, const Bend& y) { return x.t < y.t; });
         return l;
     }
+    // where the wheel of a channel stands at a place of the loop (nothing written before it: in the middle)
+    int wheel (int ch, double at) const { int v = 8192; for (auto& b : bends) { if (b.t > at + 1e-9) break; if (b.ch == ch) v = b.v; } return v; }
+    // the pitch carries where the note goes (ui.js, encP): 0 this track, 1–16 bass (odd) and melody or arp (even), 17–24 guitar, 25–32 chords, 33–40 second guitar, 41–48 lead, 49–56 second lead. Here each part has a MIDI channel: 1 chords, 2 bass, 3 melody, 4 guitar, 5 second guitar, 6 lead, 7 second lead
+    static constexpr int codes = 57 * 128;                // blocks 0 to 56: every table a note or its code goes into is this long
+    static int channel (int p) { const int b = p >> 7; return b > 48 ? 7 : b > 40 ? 6 : b > 32 ? 5 : b == 0 || b > 24 ? 1 : b <= 16 ? (b & 1 ? 2 : 3) : 4; }
     double wrap (double b) const { const double r = std::fmod (b, total); return r < 0 ? r + total : r; }
     // how far `from` is from where the loop should go on (`expected`), counted round the loop: a project cycle that jumps back by whole loops is no jump for the loop
     double off (double from, double expected) const { if (std::abs (from - expected) > 1e9) return 1e9; const double d = std::remainder (from - expected, total); return std::abs (d) < std::abs (from - expected) ? d : from - expected; }
@@ -45,7 +59,7 @@ struct Loop
 // The trigger keys as the page sends them (ui.js sendPads → max.js padmap): what each key plays, and how
 struct Pads
 {
-    struct Pad { std::vector<int> notes, soft, hard; Loop loop; bool loops = false; std::array<bool, 41> slap {}; };
+    struct Pad { std::vector<int> notes, soft, hard; Loop loop; bool loops = false; std::array<bool, Loop::codes / 128> slap {}; };
     bool on = false, thru = true, latch = false, modsOn = false, again = false, keyed = false;
     int vel = 100, lo = 1, hi = 127, block = -1;        // a guitar plugin with key notes reads the articulation from the velocity: the softest and loudest its notes may get, and which notes are its own (-1: all)
     std::array<int, 128> padOf, modOf;
@@ -56,7 +70,7 @@ struct Pads
     {
         auto m = std::make_shared<Pads>(); int i = 0;
         auto next = [&] { return i < a.size() ? (double) a[i++] : 0.0; }; auto whole = [&] { return (int) next(); };
-        auto notes = [&] (int n) { std::vector<int> l; for (int q = 0; q < n && i < a.size(); ++q) if (const int p = whole(); p >= 0 && p < 5248) l.push_back (p); return l; };
+        auto notes = [&] (int n) { std::vector<int> l; for (int q = 0; q < n && i < a.size(); ++q) if (const int p = whole(); p >= 0 && p < Loop::codes) l.push_back (p); return l; };
         m->on = whole() != 0; m->thru = whole() != 0; m->vel = juce::jlimit (1, 127, whole()); const int n = whole(); const bool rhythm = whole() != 0; const double len = next();
         m->latch = whole() != 0; m->modsOn = whole() != 0;
         for (int k = whole(); k > 0 && i < a.size(); --k) { const int key = whole(), what = whole(); if (key >= 0 && key < 128 && what >= 0 && what < 5) m->modOf[(size_t) key] = what; }
@@ -144,7 +158,7 @@ public:
 
         if (quiet.exchange (false))
         {
-            release (out, 0, seqOn); release (out, 0, onceSet); release (out, 0, handOn); for (int c = 1; c <= 16; ++c) out.addEvent (juce::MidiMessage::allNotesOff (c), 0);
+            release (out, 0, seqOn); wheelsTo (out, 0, nullptr, 0); release (out, 0, onceSet); release (out, 0, handOn); for (int c = 1; c <= 16; ++c) out.addEvent (juce::MidiMessage::allNotesOff (c), 0);
             for (auto& h : hands) if (h.key >= 0) let (out, 0, h.key); release (out, 0, thruSet); count.fill (0); latched = -1; onceOn = false; join = true;
             if (modsHeld != 0) tell ({ mods, 0 }); modsHeld = 0; modKey.fill (-1);     // (the page would go on showing a modifier whose key is not followed any more)
         }
@@ -179,14 +193,14 @@ public:
     }
 
 private:
-    using Set = std::array<bool, 5248>;
+    using Set = std::array<bool, Loop::codes>;
     juce::SpinLock lock; juce::MidiBuffer out; int shift = 0;      // shift: where in the block the piece that is played now begins
     Loop loop, once; double rate = 44100, turn = 1e18, edge = 1e18, ahead = -1e18, free = 0, expected = -1e18, onceAt = 0;
     bool fresh = false, join = true, onceOn = false, onceOff = false, wantNew = false, newPads = false; std::atomic<bool> repeat { true }, quiet { false };
     std::vector<int> want; int wantV = 100;
     std::shared_ptr<const Pads> pads = std::make_shared<Pads>(); std::vector<std::shared_ptr<const Pads>> old { pads };
     Set seqOn {}, onceSet {}, handOn {}, thruSet {};
-    std::array<int, 5248> count {};                     // how many parts hold a note: it ends when the last one lets go
+    std::array<int, Loop::codes> count {};                     // how many parts hold a note: it ends when the last one lets go
     struct Kept { int s, k, p, v; }; std::vector<Kept> kept; bool piece = false;     // the notes of the piece that is played now
 
     struct Hand { int key = -1, pad = 0, vel = 100; bool fresh = false; std::shared_ptr<const Pads> map; Set on {}; const Pads::Pad& what() const { return map->pads[(size_t) pad]; } };
@@ -198,8 +212,7 @@ private:
     juce::AbstractFifo fifo { 512 }; std::array<News, 512> news;
     void tell (News n) { int s1, l1, s2, l2; fifo.prepareToWrite (1, s1, l1, s2, l2); if (l1 > 0) { news[(size_t) s1] = n; fifo.finishedWrite (1); } }
 
-    // the pitch carries where the note goes (ui.js, encP): 0 this track, 1–16 bass (odd) and melody or arp (even), 17–24 guitar, 25–32 chords, 33–40 second guitar. Here each part has a MIDI channel: 1 chords, 2 bass, 3 melody, 4 guitar, 5 second guitar
-    static int channel (int p) { const int b = p >> 7; return b > 32 ? 5 : b == 0 || b > 24 ? 1 : b <= 16 ? (b & 1 ? 2 : 3) : 4; }
+    static int channel (int p) { return Loop::channel (p); }
     static int sample (double beats, double step, int n) { return juce::jlimit (0, juce::jmax (0, n - 1), (int) std::floor (beats / step + 1e-6)); }
     void on (juce::MidiBuffer& o, int s, int p, int v, Set& w) { if (w[(size_t) p]) off (o, s, p, w); w[(size_t) p] = true; put (o, s, p, v); }
     void off (juce::MidiBuffer& o, int s, int p, Set& w) { if (! w[(size_t) p]) return; w[(size_t) p] = false; put (o, s, p, 0); }
@@ -208,9 +221,14 @@ private:
     void put (juce::MidiBuffer& o, int s, int p, int v)
     {
         if (piece) { kept.push_back ({ s, (int) kept.size(), p, v }); return; }
+        if (p < 0) { o.addEvent (juce::MidiMessage::pitchWheel (-p, v), s + shift); return; }     // (the wheel of channel -p)
         if (v > 0) { if (count[(size_t) p]++ > 0) o.addEvent (juce::MidiMessage::noteOff (channel (p), p & 127), s + shift); o.addEvent (juce::MidiMessage::noteOn (channel (p), p & 127, (juce::uint8) v), s + shift); }
         else if (! (count[(size_t) p] > 0 && --count[(size_t) p] > 0)) o.addEvent (juce::MidiMessage::noteOff (channel (p), p & 127), s + shift);
     }
+    // the pitch wheel of a channel, only where it moves. A wheel that is left somewhere would put everything that follows out of tune: it goes back to the middle wherever the song stops
+    std::array<int, 17> wheels = [] { std::array<int, 17> a; a.fill (8192); return a; }();
+    void wheel (juce::MidiBuffer& o, int s, int ch, int v) { if (wheels[(size_t) ch] != v) { wheels[(size_t) ch] = v; put (o, s, -ch, v); } }
+    void wheelsTo (juce::MidiBuffer& o, int s, const Loop* l, double at) { for (int c = 1; c <= 16; ++c) wheel (o, s, c, l != nullptr ? l->wheel (c, at) : 8192); }
     void release (juce::MidiBuffer& o, int s, Set& w) { for (int p = 0; p < (int) w.size(); ++p) off (o, s, p, w); }
     // the first sample after the project's cycle turned is up to one sample past its beginning: a note right on the beginning is still to come
     double past (double from, double step) const { const double d = from - turn; return d > 0 && d < step * 1.5 ? d : 0; }
@@ -223,7 +241,7 @@ private:
         // a host with slow instruments (Odin in Nuendo) begins about a tenth of a second early, before bar 1 too: nothing belongs there yet
         int skip = 0; if (plays && song < 0) { skip = juce::jmin (n, (int) std::ceil (-song / step - 1e-6)); song += skip * step; }
         const bool go = armed && loop.total > 0 && (! sync || (plays && skip < n));
-        if (! go) { if (running) { release (out, 0, seqOn); running = false; mark = -1; } join = true; }
+        if (! go) { if (running) { release (out, 0, seqOn); wheelsTo (out, 0, nullptr, 0); running = false; mark = -1; } join = true; }
         else
         {
             const double from = sync ? song : free;
@@ -233,6 +251,7 @@ private:
             const double ph = loop.wrap (from - late), tail = juce::jmax (0.05, bpm / 60.0 * 0.25);     // (started just before a chord: the last quarter second of the one before is left out)
             if (! sync) skip = 0;
             // after a jump only what does not belong there ends: a note of the new place that sounds already (it began a moment ago) goes on
+            if (join || fresh) wheelsTo (out, join ? skip : 0, &loop, ph);
             if (join) { leave (out, 0, seqOn, loop, ph); for (auto& e : loop.notes) if (e.a < ph - 1e-6 && e.z > ph + tail && ! seqOn[(size_t) e.p]) on (out, skip, e.p, e.v, seqOn); }
             else if (fresh) leave (out, 0, seqOn, loop, ph);     // changed while it plays
             join = fresh = false; running = true;
@@ -262,6 +281,7 @@ private:
     }
     void emit (const Loop& l, double a, double z, double base, double step, int n, juce::MidiBuffer& o, Set& w)
     {
+        for (auto b = std::lower_bound (l.bends.begin(), l.bends.end(), a - 1e-9, [] (const Loop::Bend& e, double t) { return e.t < t; }); b != l.bends.end() && b->t < z - 1e-9; ++b) wheel (o, sample (base + b->t - a, step, n), b->ch, b->v);
         auto it = std::lower_bound (l.evs.begin(), l.evs.end(), a - 1e-9, [] (const Loop::Ev& e, double t) { return e.t < t; });
         for (; it != l.evs.end() && it->t < z - 1e-9; ++it) { const int s = sample (base + it->t - a, step, n); if (it->v) on (o, s, it->p, it->v, w); else off (o, s, it->p, w); }
     }

@@ -81,7 +81,7 @@ function switchSection(i) {
   if (i === S.cur || !S.sections[i]) return;
   syncCur(); S.cur = i;
   const sec = S.sections[i]; S.prog = sec.prog; S.R = sec.R; S.M = normM(sec.M); loadSecKey(sec);
-  S.sel = -1; F = null; changed(); setStatus('Editing section ' + sec.name + ' · ' + MO.keyLabel(key()) + ' · ' + METER());
+  S.sel = -1; F = null; seatFresh(); changed(); setStatus('Editing section ' + sec.name + ' · ' + MO.keyLabel(key()) + ' · ' + METER());
   if (isPlaying && !songMode() && !S.prog.length) stopPlay();
 }
 function withSection(i, fn) {
@@ -92,7 +92,10 @@ function withSection(i, fn) {
 }
 // undo covers chords, rhythm, sections and song; of the melody/arp side only what replaces hand work (bar locks, the step sequencer, the rhythm grid: commit(true)), not its sliders and switches
 function snapshot(withM) { syncCur(); return JSON.stringify({prog: S.prog, sel: S.sel, root: S.root, scale: S.scale, R: S.R, sections: S.sections.map(x => ({name: x.name, prog: x.prog, R: x.R, root: x.root, scale: x.scale, meter: x.meter, M: withM ? x.M : undefined})), cur: S.cur, song: S.song, meter: S.meter}); }
-function commit(withM) { undoStack.push(snapshot(withM)); if (undoStack.length > 120) undoStack.shift(); redoStack = []; }
+let oneStep = false;
+// several changes as one step for Undo
+function asOne(f, withM) { commit(withM); oneStep = true; try { f(); } finally { oneStep = false; } }
+function commit(withM) { if (oneStep) return; undoStack.push(snapshot(withM)); if (undoStack.length > 120) undoStack.shift(); redoStack = []; }
 function restore(snap) {
   const o = JSON.parse(snap); S.sel = o.sel; if (o.root != null) S.root = o.root; if (o.scale) S.scale = o.scale;
   if (o.meter) S.meter = o.meter;
@@ -203,7 +206,8 @@ function saneState(o) {
   const secs = (o.sections || []).concat([o]);
   secs.forEach(x => { (Array.isArray(x.prog) ? x.prog : []).forEach(sl => { if (sl.oct != null && !(Number.isInteger(sl.oct) && Math.abs(sl.oct) <= 6)) sl.oct = 0; });
     if (x.M && typeof x.M === 'object' && x.M.seed != null && !Number.isFinite(x.M.seed)) delete x.M.seed; if (x.R && x.R.bassGen && typeof x.R.bassGen === 'object' && !Number.isFinite(x.R.bassGen.seed)) x.R.bassGen.seed = 1;
-    const mel = x.M && x.M.mel, bg = x.R && x.R.bassGen; int(mel, 'low', 0, 127); int(mel, 'high', 0, 127); int(bg, 'low', 0, 127); int(bg, 'high', 0, 127); });
+    const mel = x.M && x.M.mel, bg = x.R && x.R.bassGen; int(mel, 'low', 0, 127); int(mel, 'high', 0, 127); int(bg, 'low', 0, 127); int(bg, 'high', 0, 127);
+    if (x.R && typeof x.R === 'object') LEAD_KEYS.forEach(k => { const ld = x.R[k]; if (ld && typeof ld === 'object') { int(ld, 'low', 0, 127); int(ld, 'high', 0, 127); int(ld, 'oct', -12, 12); if (ld.busy != null && !Number.isFinite(ld.busy)) delete ld.busy; } }); });
   return o;
 }
 /* A guitar saved before it was a part of its own played instead of the chords, under the Chords button and with their Gate, Strum and Accents.
@@ -215,9 +219,18 @@ function ownGuitar(x) {
   if (!x.M || typeof x.M !== 'object') x.M = normM(null);
   if (x.M.playChords === false) G.play = false; x.M.playChords = false;
 }
+/* A lead guitar saved as a style of the melody: it becomes the lead, the melody gets the settings back it had before and is silent (the lead was what played) */
+const LEAD_OLD = ['low', 'high', 'phrase', 'rests', 'pickup', 'contour', 'leap', 'repeat', 'chordTone', 'vel', 'human'];
+function ownLead(x) {
+  const M = x && x.M, m = M && typeof M === 'object' ? M.mel : null, K = m && typeof m === 'object' ? ML.leadKind(m.style) : null; if (!K) return;
+  const L = {on: true, style: m.style, seed: M.seed || 1, busy: m.density, scale: m.scale || '', feel: m.feel, tech: m.tech || 'some', locks: m.locks || null, lockSig: m.lockSig || null}, p = m.pre || {}, plays = M.mode !== 'arp' && m.rsrc !== 'grid';
+  LEAD_OLD.forEach(k => { const d = K.set[k] != null ? K.set[k] : ML.MEL_DEFAULTS.mel[k]; if (typeof m[k] === typeof d && m[k] !== d) L[k] = m[k]; });
+  Object.keys(K.set).forEach(k => { if (m[k] !== K.set[k]) return; if (p[k] == null) delete m[k]; else m[k] = p[k]; }); delete m.pre; delete m.tech; m.style = ML.MEL_DEFAULTS.mel.style; if (!plays) return;
+  m.locks = m.lockSig = null; if (M.playMel === false) L.play = false; M.playMel = false; x.R = x.R && typeof x.R === 'object' ? x.R : {}; if (!x.R.lead) x.R.lead = L;
+}
 function loadState(json) {
   const keep = S;
-  try { const o = saneState(JSON.parse(json)); (o.sections || []).concat([o]).forEach(ownGuitar); S = Object.assign(JSON.parse(JSON.stringify(DEFAULTS)), o); S.gen = Object.assign({}, DEFAULTS.gen, o.gen); S.trig = Object.assign({}, DEFAULTS.trig, o.trig);
+  try { const o = saneState(JSON.parse(json)); (o.sections || []).concat([o]).forEach(x => { ownGuitar(x); ownLead(x); }); S = Object.assign(JSON.parse(JSON.stringify(DEFAULTS)), o); S.gen = Object.assign({}, DEFAULTS.gen, o.gen); S.trig = Object.assign({}, DEFAULTS.trig, o.trig);
     S.mod = Object.assign({}, DEFAULTS.mod, o.mod);
     S.theory = Object.assign({}, DEFAULTS.theory, o.theory);
     S.R = Object.assign({}, RH.R_DEFAULTS, o.R);
@@ -227,7 +240,7 @@ function loadState(json) {
     S.out = Object.assign({}, DEFAULTS.out, o.out); delete S.out.ch;
     ensureSections();
     if (!o.keysPlay && o.M && o.M.keysArp) S.keysPlay = 'arp';
-    const m = o.M || {}; S.M = Object.assign(JSON.parse(JSON.stringify(ML.MEL_DEFAULTS)), m); S.M.arp = Object.assign({}, ML.MEL_DEFAULTS.arp, m.arp); S.M.mel = Object.assign({}, ML.MEL_DEFAULTS.mel, m.mel); return true; }
+    const m = o.M || {}; S.M = Object.assign(JSON.parse(JSON.stringify(ML.MEL_DEFAULTS)), m); S.M.arp = Object.assign({}, ML.MEL_DEFAULTS.arp, m.arp); S.M.mel = Object.assign({}, ML.MEL_DEFAULTS.mel, m.mel); seatFresh(); return true; }
   catch (e) { console.error('bad state', e); S = keep; return false; }   // all or nothing: never a half-loaded state
 }
 if (MAX) {
@@ -237,15 +250,15 @@ if (MAX) {
     if (stateTooBig && !firstLoad) return setStatus('This song is still too big to store in the ' + KEPT + ': what was changed on the device was not taken over. Save sections to the 📚 Library, or delete sections you no longer need', true);
     gotState = true; stateKnown = true; savePending = false; clearTimeout(saveT); applyingRemote = true; let json = null, ok = false; try { json = unpackState(b64); } catch (e) { console.error('bad state', e); }
     if (json != null) ok = loadState(json); { const I = IDEA(); if (ok && I.at && I.at !== ideaSeen) { if (!firstLoad && I.r && S.prog.length) addRoll(ideaOf(I.r).name); ideaSeen = I.at; } }   // rolled on the device face: it joins the editor's ideas
-    if (S.view !== 'learn') earStop(); evMap = null; F = null; render(); sendPads(); if (firstLoad && GOUT()) checkParts(); if (!partsMissing()) partsFound(); toMax('sync', S.sync ? 1 : 0); applyingRemote = false;
+    if (S.view !== 'learn') earStop(); evMap = null; F = null; render(); sendPads(); if (firstLoad && (GOUT() || leadPlays())) checkParts(); if (!partsMissing()) partsFound(); toMax('sync', S.sync ? 1 : 0); applyingRemote = false;
     if (firstLoad) { if (ok) setStatus('Restored from the ' + KEPT); else setStatus('The song stored in this ' + KEPT + ' could not be read: starting empty (the stored one is replaced when you change something)', true); } });
   MAX.bindInlet('livescale', (root, ...rest) => { liveScale = {root, ivs: rest.filter(x => typeof x === 'number'), name: rest.filter(x => typeof x === 'string').join(' ')}; if (S.followLive) applyLiveScale(); else render(); });
   MAX.bindInlet('tempo', bpm => { liveTempo = bpm; gtrTempoMoved(bpm); });
   MAX.bindInlet('winsize', (w, h) => winSize(w, h));
-  MAX.bindInlet('parts', (n, ...f) => { partInfo = []; for (let i = 0; i + 1 < f.length; i += 2) partInfo.push([f[i] | 0, f[i + 1] | 0]);
+  MAX.bindInlet('parts', (n, ...f) => { partInfo = []; for (let i = 0; i < n; i++) partInfo.push([f[2 * i] | 0, f[2 * i + 1] | 0, f[2 * n + i] | 0]);
     if (partsMissing() && isPlaying) setStatus(partWarn = 'No ' + partsWanted().find(([p]) => partCount(p) <= 0)[1] + ' Part is listening on bus ' + BUS() + ' (⇶ Outputs)', true); else if (!partsMissing()) partsFound();
-    const gp = document.querySelector('.gpart');   // the Guitar tab: only the answer changes, so an open menu stays open
-    if (pop === 'outputs') render(); else { if (gp) gp.innerHTML = partStatusHTML(); const b = document.querySelector('[data-act="outpop"]'); if (b) b.textContent = '⇶ Outputs' + (SPLIT() || GOUT() ? ' · split' + (partsMissing() ? ' ⚠' : '') : ''); } });
+    const gp = document.querySelectorAll('.gpart');   // the Guitar tab: only the answer changes, so an open menu stays open
+    if (pop === 'outputs') render(); else { gp.forEach(x => { x.innerHTML = partStatusHTML(); }); const b = document.querySelector('[data-act="outpop"]'); if (b) b.textContent = '⇶ Outputs' + outsMark(); } });
   MAX.bindInlet('spos', pos => stepFromSong(pos));
   MAX.bindInlet('clipnotes', (len, name, bar, n, ...rest) => { const notes = []; for (let i = 0; i + 3 < rest.length; i += 4) notes.push({p: rest[i], t: rest[i + 1], d: rest[i + 2], v: rest[i + 3]}); setDetSource(String(name), notes, len, bar); });
   MAX.bindInlet('livein', (p, v) => liveIn(p, v));
@@ -782,7 +795,7 @@ function renderProg() {
     <div class="ptools">
       <button data-act="playprog" class="${isPlaying ? 'on' : ''}" title="${playTitle()}">${playLabel()}</button>
       <button data-act="loop" class="${S.loop ? 'on' : ''}" title="Loop playback">⟲ Loop</button>
-      <span class="seg" title="Layers heard on Play. They are this section's: in Song mode every section goes by its own"><button data-act="layer" data-v="playChords" class="${S.M.playChords ? 'on' : ''}">Chords</button><button data-act="gtron" class="${gtrOn() ? 'on' : ''}" title="A guitar riff or strummed part that plays along with the chords. Its settings: the 🎸 Guitar tab">Guitar</button><button data-act="layer" data-v="playBass" class="${S.M.playBass !== false ? 'on' : ''}" title="The bass: generated line (𝄢 Bass tab), Rhythm → Bass, or the voicing's bass note">Bass</button><button data-act="layer" data-v="playMel" class="${S.M.playMel ? 'on' : ''}">${S.M.mode === 'arp' ? 'Arp' : 'Melody'}</button></span>
+      <span class="seg" title="Layers heard on Play. They are this section's: in Song mode every section goes by its own"><button data-act="layer" data-v="playChords" class="${S.M.playChords ? 'on' : ''}">Chords</button><button data-act="gtron" class="${gtrOn() ? 'on' : ''}" title="A guitar riff or strummed part that plays along with the chords. Its settings: the 🎸 Guitar tab">Guitar</button><button data-act="leadon" class="${leadOn('lead') ? 'on' : ''}" title="A lead guitar on a track of its own: solos and melodies with bends. Its settings: the 🎸 Guitar tab">Lead</button><button data-act="layer" data-v="playBass" class="${S.M.playBass !== false ? 'on' : ''}" title="The bass: generated line (𝄢 Bass tab), Rhythm → Bass, or the voicing's bass note">Bass</button><button data-act="layer" data-v="playMel" class="${S.M.playMel ? 'on' : ''}">${S.M.mode === 'arp' ? 'Arp' : 'Melody'}</button></span>
       ${MAX ? `<button data-act="sync" class="${S.sync ? 'on' : ''}" title="${VST ? 'Sync to the project: Play follows its bars and its cycle' : `Sync to Live's transport: play follows Live's bars and loops with your arrangement`}">⛓ Sync</button>` : `<span class="lbl">BPM</span><input type="number" data-act="bpm" value="${esc(S.bpm)}" min="40" max="240">`}
       <span class="sep"></span>
       <button data-act="undo" ${undoStack.length ? '' : 'disabled'} title="Undo (${MODK}Z)">↶</button><button data-act="redo" ${redoStack.length ? '' : 'disabled'} title="Redo (${REDOK})">↷</button>
@@ -802,9 +815,9 @@ function renderProg() {
       <button data-act="quickgen" title="${genLike() ? 'New chords in the style of ' + esc(genLike().name) : 'Generate again with the same settings'} (keeps locked slots)">🎲 Again</button>
       <button data-act="libpop" class="${pop === 'library' ? 'on' : ''}" title="Save and load sections across sets">📚 Library</button>
       <span class="sep"></span>
-      ${VST ? dragBar() : `${MAX ? `<button data-act="writeclip" title="Write progression as a MIDI clip">⤓ Write to clip</button><select data-act="wtarget"><option value="0"${S.writeTarget === 0 ? ' selected' : ''}>→ new clip in selected slot</option><option value="1"${S.writeTarget === 1 ? ' selected' : ''}>→ replace notes of clip in Detail View</option><option value="2"${S.writeTarget === 2 ? ' selected' : ''}>→ each section into its own slot (down the track)</option><option value="3"${S.writeTarget === 3 ? ' selected' : ''}>→ whole song into the Arrangement</option><option value="4"${S.writeTarget === 4 ? ' selected' : ''}>→ parts into separate tracks (chords ·${wHasGtr() ? ' guitar ·' : ''} bass · arp)</option></select>` : `<button data-act="exportmid" title="Download a .mid file of the progression">⤓ Export .mid</button>`}
-      <select data-act="wwhat" title="What to write / export">${[['both', gLeftOut() ? 'everything but the guitar' : 'everything'], ['chords', 'chords + bass'], ['harm', 'chords only']].concat(wHasGtr() || WW() === 'gtr' ? [['gtr', 'guitar only']] : [], HARM() || WW() === 'gtr2' ? [['gtr2', 'second guitar only']] : [], [['drums', 'drums only'], ['bass', 'bass only'], ['line', (S.M.mode === 'arp' ? 'arp' : 'melody') + ' only']]).map(([v, l]) => `<option value="${v}"${(S.writeWhat || 'both') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`}
-      <span class="sep"></span>${keySel}<select data-act="keysplay" title="What a held trigger key plays">${[['chord','play: chord'],['rhythm','play: rhythm'],['arp','play: arp']].map(([v, l]) => `<option value="${v}"${S.keysPlay === v ? ' selected' : ''}>${l}</option>`).join('')}</select><button data-act="outpop" class="${pop === 'outputs' ? 'on' : ''}" title="Play the chords, the guitar, the bass and the arp or melody on tracks of their own">⇶ Outputs${!VST && (SPLIT() || GOUT()) ? ' · split' + (partsMissing() ? ' ⚠' : '') : ''}</button><button data-act="perfpop" class="${pop === 'perform' ? 'on' : ''}" title="Latch, black-key modifiers, velocity layers, key map">🎛 Perform${S.perf.latch ? ' · latch' : ''}</button><span class="modsind" style="display:none"></span>
+      ${VST ? dragBar() : `${MAX ? `<button data-act="writeclip" title="Write progression as a MIDI clip">⤓ Write to clip</button><select data-act="wtarget"><option value="0"${S.writeTarget === 0 ? ' selected' : ''}>→ new clip in selected slot</option><option value="1"${S.writeTarget === 1 ? ' selected' : ''}>→ replace notes of clip in Detail View</option><option value="2"${S.writeTarget === 2 ? ' selected' : ''}>→ each section into its own slot (down the track)</option><option value="3"${S.writeTarget === 3 ? ' selected' : ''}>→ whole song into the Arrangement</option><option value="4"${S.writeTarget === 4 ? ' selected' : ''}>→ parts into separate tracks (chords ·${wHasGtr() ? ' guitar ·' : ''} bass · arp${LEADS('lead') ? ' · lead' : ''}${LEADS('lead2') ? ' · second lead' : ''})</option></select>` : `<button data-act="exportmid" title="Download a .mid file of the progression">⤓ Export .mid</button>`}
+      <select data-act="wwhat" title="What to write / export">${[['both', gLeftOut() ? 'everything but the guitar' : 'everything'], ['chords', 'chords + bass'], ['harm', 'chords only']].concat(wHasGtr() || WW() === 'gtr' ? [['gtr', 'guitar only']] : [], HARM() || WW() === 'gtr2' ? [['gtr2', 'second guitar only']] : [], LEAD_KEYS.filter(k => LEADS(k) || WW() === k).map(k => [k, k === 'lead' ? 'lead guitar only' : 'second lead only']), [['drums', 'drums only'], ['bass', 'bass only'], ['line', (S.M.mode === 'arp' ? 'arp' : 'melody') + ' only']]).map(([v, l]) => `<option value="${v}"${(S.writeWhat || 'both') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`}
+      <span class="sep"></span>${keySel}<select data-act="keysplay" title="What a held trigger key plays">${[['chord','play: chord'],['rhythm','play: rhythm'],['arp','play: arp']].map(([v, l]) => `<option value="${v}"${S.keysPlay === v ? ' selected' : ''}>${l}</option>`).join('')}</select><button data-act="outpop" class="${pop === 'outputs' ? 'on' : ''}" title="Play the chords, the guitar, the bass and the arp or melody on tracks of their own">⇶ Outputs${outsMark()}</button><button data-act="perfpop" class="${pop === 'perform' ? 'on' : ''}" title="Latch, black-key modifiers, velocity layers, key map">🎛 Perform${S.perf.latch ? ' · latch' : ''}</button><span class="modsind" style="display:none"></span>
       <span style="color:var(--tx3)">${S.prog.length} chords · ${total} beats</span>
       <span class="status${status.err ? ' err' : ''}" title="${esc(status.text)}">${esc(status.text)}</span>
     </div>
@@ -1852,14 +1865,15 @@ function partStatusHTML() {
   const others = partInfo.filter(([p, b]) => p > 0 && b + 1 !== BUS()).map(([, b]) => b + 1);
   return partsWanted().map(([p, n]) => one(p, n)).join(' ') + (others.length ? ` <span style="color:var(--tx3)">(also Parts on bus ${[...new Set(others)].join(', ')})</span>` : '');
 }
-const partsWanted = () => [bassSplit() && [1, 'Bass'], lineSplit() && [2, S.M.mode === 'arp' ? 'Arp' : 'Melody'], GOUT() === 1 && [3, 'Guitar'], GOUT() === 2 && [0, 'Chords'], HARM() && [4, 'Guitar 2']].filter(Boolean);
+const partsWanted = () => [bassSplit() && [1, 'Bass'], lineSplit() && [2, S.M.mode === 'arp' ? 'Arp' : 'Melody'], GOUT() === 1 && [3, 'Guitar'], GOUT() === 2 && [0, 'Chords'], HARM() && [4, 'Guitar 2'], ...LEAD_KEYS.map((k, i) => leadHeard(k) && [5 + i, LEAD_NAMES[k]])].filter(Boolean);
+const outsMark = () => (VST ? '' : (SPLIT() || GOUT() ? ' · split' : '') + ((SPLIT() || GOUT() || HARM() || leadPlays()) && partsMissing() ? ' ⚠' : ''));
 const partsMissing = () => !!partInfo && partsWanted().some(([p]) => partCount(p) <= 0);
 // the warning that a Part is missing goes away once it is no longer true (on the device face too, where nothing else may be said for a long time)
 let partWarn = '';
 function partsFound() { if (partWarn && status.text === partWarn) setStatus(''); partWarn = ''; }
 let awaySent = false;   // Chords on a Part: Parts then do not get what this track plays (max.js starts with that off, so nothing is said before it was ever on)
 function sendBus() { toMax('bus', BUS()); const a = GOUT() === 2; if (a || awaySent) { awaySent = true; toMax('away', a ? 1 : 0); } }
-function checkParts() { if (VST) return; if (MAX) sendBus(); if (MAX && (SPLIT() || GOUT() || HARM())) { partInfo = null; toMax('partcheck'); } else partsFound(); }
+function checkParts() { if (VST) return; if (MAX) sendBus(); if (MAX && (SPLIT() || GOUT() || HARM() || leadPlays())) { partInfo = null; toMax('partcheck'); } else partsFound(); }
 /* ---------------------------------------------------------- library (saved sections, shared by every ChordWorks) */
 const LIB_KEY = 'chordlab_library_v1';   // (the project's first name: kept, or saved libraries would not load)
 function libLoad() { try { const a = JSON.parse(localStorage.getItem(LIB_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
@@ -1898,7 +1912,7 @@ function libMerge(items) {
   libSave(lib); return {n, bad};
 }
 function applyLibSec(sec, target) {   // target: the section object to fill
-  const c = JSON.parse(JSON.stringify(sec)); ownGuitar(c);
+  const c = JSON.parse(JSON.stringify(sec)); ownGuitar(c); ownLead(c);
   Object.assign(target, {prog: c.prog || [], R: Object.assign({}, RH.R_DEFAULTS, c.R), M: normM(c.M), root: c.root, scale: c.scale, meter: c.meter && RH.METERS[c.meter] ? c.meter : '4/4'});
 }
 let songOptIdx = 0;
@@ -1921,7 +1935,7 @@ function renderOutputsPop() {
   const O = S.out, ln = S.M.mode === 'arp' ? 'arp' : 'melody';
   if (VST) return `<div class="scrim" data-act="closepop"></div><div class="pop outpop" style="left:50%;transform:translateX(-50%);bottom:220px;width:520px">
     <h3>Outputs</h3>
-    <div class="kv">${[['Chords', 1], ['Bass', 2], [ln[0].toUpperCase() + ln.slice(1), 3], ['Guitar', 4], ['Guitar 2', 5]].map(([n, c]) => `<span class="lbl">${n}</span><span>MIDI channel <b>${c}</b></span>`).join('')}</div>
+    <div class="kv">${[['Chords', 1], ['Bass', 2], [ln[0].toUpperCase() + ln.slice(1), 3], ['Guitar', 4], ['Guitar 2', 5], ['Lead', 6], ['Lead 2', 7]].map(([n, c]) => `<span class="lbl">${n}</span><span>MIDI channel <b>${c}</b></span>`).join('')}</div>
     <div class="howto"><b>Each part on its own instrument</b>
       <ol><li>Add an instrument track for the part, for example a piano for the chords.</li>
       <li>In its Inspector, under <b>Routing</b>, set the input to <b>ChordWorks</b> (under Plug-ins), and the channel below it from <b>Any Input</b> to the part's channel.</li>
@@ -1936,7 +1950,7 @@ function renderOutputsPop() {
       <span class="lbl">Guitar</span><span class="row"><span class="seg">${[['here', 'With the chords'], ['gtr', 'Guitar on a Part'], ['chords', 'Chords on a Part']].map(([v, l], i) => `<button data-act="outgtr" data-v="${v}" class="${GOUT() === i ? 'on' : ''}">${l}</button>`).join('')}</span></span>
       <span></span><span style="color:var(--tx3);font-size:11px">${['Chords and guitar both play on this track.', 'This track plays the chords. The guitar plays where ChordWorks Part is set to Guitar.', 'This track plays the guitar. The chords, and the bass or ' + ln + ' without a Part of their own, play where ChordWorks Part is set to Chords.'][GOUT()]}</span>
       <span class="lbl">Bus</span><span class="row"><select data-act="outbus">${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<option value="${n}"${BUS() === n ? ' selected' : ''}>Bus ${n}</option>`).join('')}</select><span style="color:var(--tx3)">set the same Bus in ChordWorks Part; use different buses for two ChordWorks devices</span></span>
-      ${(O.split || GOUT() || HARM()) && MAX ? `<span class="lbl">Listening</span><span class="row">${partStatusHTML()}<button class="ghost" data-act="partcheck" title="Ask again">↻</button></span>` : ''}
+      ${(O.split || GOUT() || HARM() || leadPlays()) && MAX ? `<span class="lbl">Listening</span><span class="row">${partStatusHTML()}<button class="ghost" data-act="partcheck" title="Ask again">↻</button></span>` : ''}
     </div>
     <div class="howto"><b>Bass and ${ln} on their own instruments</b>
       <ol><li>Turn on <b>Split</b> and choose what goes to Parts. The rest stays on this track.</li>
@@ -1944,8 +1958,9 @@ function renderOutputsPop() {
       <li>Choose <b>Bass</b> or <b>Arp / melody</b> in ChordWorks Part. No routing or monitoring needed.</li></ol>
       <b>Chords and guitar on two instruments:</b> choose above which of them moves, and set ChordWorks Part on the other track to <b>Guitar</b> or <b>Chords</b>. Split can stay off.<br>
       <b>Second guitar</b> (🎸 Guitar tab): it always needs a track of its own, with ChordWorks Part set to <b>Guitar 2</b>.<br>
+      <b>Lead guitar</b> (🎸 Guitar tab): the same, with ChordWorks Part set to <b>Lead</b>, for a second one to <b>Lead 2</b>.<br>
       The bass part is the voicing's bass note (Bass button) or the Rhythm → Bass line.<br>
-      Writing: <b>→ parts into separate tracks</b> puts chords, bass and ${ln} into the selected slot's track and the next MIDI tracks to its right.</div>
+      Writing: <b>→ parts into separate tracks</b> puts chords, bass, ${ln} and the guitars into the selected slot's track and the next MIDI tracks to its right.</div>
   </div>`;
 }
 function renderPerformPop() {
@@ -2034,7 +2049,7 @@ const getPath = (o, p) => p.split('.').reduce((a, k) => a[k], o);
 function setPath(o, p, v) { const ks = p.split('.'), last = ks.pop(); ks.reduce((a, k) => a[k], o)[last] = v; }
 const parseVal = v => v === 'true' ? true : v === 'false' ? false : (v !== '' && !isNaN(+v) && !/^1\/\d/.test(v)) ? +v : v;
 function melChanged() { render(); save(); refreshPlay(); if (S.keysPlay !== 'chord') sendPads(); }
-function mseg(k, opts) { const cur = getPath(S.M, k); return `<span class="seg">${opts.map(([v, l]) => `<button data-act="mset" data-k="${k}" data-v="${v}" class="${String(cur) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</span>`; }
+function mseg(k, opts, dflt) { const cur = getPath(S.M, k) == null ? dflt : getPath(S.M, k); return `<span class="seg">${opts.map(([v, l]) => `<button data-act="mset" data-k="${k}" data-v="${v}" class="${String(cur) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</span>`; }
 function mslider(k, label) { const v = Math.round(getPath(S.M, k) * 100); return `<span class="lbl">${label}</span><span class="row"><input type="range" min="0" max="100" value="${v}" data-act="mrange" data-k="${k}"><span class="rv">${v}%</span></span>`; }
 function mstep(k, fmt, range, step) { step = step || 1; return `<span class="stepper"><button data-act="mstep" data-k="${k}" data-v="${-step}" data-r="${range}">‹</button><span>${esc(fmt(getPath(S.M, k)))}</span><button data-act="mstep" data-k="${k}" data-v="${step}" data-r="${range}">›</button></span>`; }
 function melScaleRow() {
@@ -2043,6 +2058,7 @@ function melScaleRow() {
   return `<span class="lbl" title="The scale the melody uses. The chords keep the section's scale">Scale</span><select data-act="mselect" data-k="mel.scale" title="The scale the melody uses. The chords keep the section's scale">${ML.MEL_SCALES.map(([v, l]) => `<option value="${v}"${(ms ? cur : '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
       ${ms ? `<span></span><span class="melscale" style="color:var(--tx3);font-size:11px">${esc(E.noteName(k.root, k) + ' ' + nm + ': ' + iv.map(i => E.noteName(k.root + i, k)).join(' '))}</span>` : ''}`;
 }
+// choosing a lead sets the range, scale and phrase it needs; leaving it brings back what was there, where nobody changed it since
 function renderMelody() {
   const M = S.M, arp = M.mode === 'arp';
   const common = `<div class="card"><h5>Generator</h5><div class="row">${mseg('mode', [['melody', '♪ Melody'], ['arp', '⋰ Arpeggio']])}
@@ -2213,13 +2229,13 @@ function setLock(b, notes, T) { const M = T || S.M.mel; M.locks = Object.assign(
   if (notes) { M.locks[b] = notes; M.lockSig[b] = barSig(b); } else { delete M.locks[b]; delete M.lockSig[b]; } }
 // move a locked bar's notes onto the current chords: on-beat notes to the nearest chord tone, others to the nearest usable scale tone
 function refitBar(b, T) {
-  T = T || S.M.mel; const isBass = T !== S.M.mel;
+  T = T || S.M.mel; const lead = LEAD_KEYS.some(k => T === S.R[k]), isBass = T !== S.M.mel && !lead;
   const B = BAR(), st = ML.slotStarts(S.prog).starts, notes = (T.locks || {})[b]; if (!notes) return;
   const near = (p, ok) => { for (let d = 0; d < 12; d++) for (const q of [p - d, p + d]) if (ok(((q % 12) + 12) % 12)) return q; return p; };
   setLock(b, notes.map(e => {
     const t = b * B + e[0]; let i = 0; while (i + 1 < st.length && st[i + 1] <= t + 1e-6) i++;
     const sl = S.prog[i]; if (!sl) return e;
-    const all = E.chordPcs(sl.ch), ms = isBass ? null : ML.melScale(slotKey(i), T), inMel = ms ? all.filter(pc => ms.pcs.has(pc)) : [];
+    const all = E.chordPcs(sl.ch), ms = isBass ? null : ML.melScale(slotKey(i), lead ? leadMel(T) : T), inMel = ms ? all.filter(pc => ms.pcs.has(pc)) : [];
     const own = inMel.length > 0, cs = new Set(own ? inMel : all), sc = new Set(own ? [...ms.pcs].filter(pc => !ms.blue.has(pc) && !all.includes(E.mod12(pc + 1))) : E.scalePcs(slotKey(i)));
     const onBeat = Math.abs(e[0] - Math.round(e[0])) < 1e-6, onChange = Math.abs(t - st[i]) < 1e-6;
     const sc0 = sch(sl), root = sc0.bass != null ? sc0.bass : sc0.root;
@@ -2233,7 +2249,7 @@ const afterChord = () => S.R && S.R._after !== undefined ? S.R._after : (S.loop 
 function bassRaw(seed, withLocks, plan) {
   const B = BG(), R = Object.assign({}, S.R, {meter: METER(), _keys: S.prog.map((_, i) => slotKey(i)), _after: afterChord(), push: 0, swing: 0, _push: +S.R.push || 0, _plan: plan,
     bassGen: Object.assign({}, bTuned(B), {seed, locks: withLocks ? B.locks : null}), bass: 'gen'});
-  if (bassWithChords()) R.guitar = null; else if (GUITAR()) R._gtr = gtrR();   // the hits it follows are those of the part you hear
+  if (bassWithChords()) R.guitar = null; else if (GUITAR()) Object.assign(R, {_gtr: gtrR()}, roomR());   // the hits it follows are those of the part you hear
   return RH.rhythmEvents(SP(), progVoicings(), R, bpmNow(), S.vel, S.M.seed).filter(e => e[4] === 2).map(e => e.slice(0, 4).concat(e[5] > 1 ? [e[5]] : []));   // (a ghost or a dead note stays one in a locked bar)
 }
 function bassBarStrip() {
@@ -2290,9 +2306,10 @@ function renderStepSeq() {
 function pianoRoll() {
   if (!S.prog.length) return `<div class="empty" style="padding-top:80px">Build or generate a chord progression first. The ${S.M.mode === 'arp' ? 'arpeggio' : 'melody'} is generated over it.</div>`;
   const ev = buildEvents(), k = key(), v = progVoicings(), gv = S.view === 'guitar', rv = gv || S.view === 'rhythm';
-  if (gv) { ev.chords = ev.gtr; if (!ev.gtr.length) return '<div class="empty" style="padding-top:60px">The guitar plays nothing here.</div>'; }   // the guitar alone
+  const lead = gv ? [].concat(...LEAD_KEYS.map(k => (ev[k] ? ev[k].line.map(e => Object.assign(e.slice(), {k})) : []))) : [];
+  if (gv) { ev.chords = ev.gtr; if (!ev.gtr.length && !lead.length) return '<div class="empty" style="padding-top:60px">The guitar plays nothing here.</div>'; }   // the guitar alone
   if (harmOn() && S.M.playMel && ev.lineWith && !lineSplit()) ev.line = ev.lineWith;   // draw the arp where it actually plays
-  const all = (rv || S.view === 'bass') && ev.chords.length ? ev.chords.concat(gv && ev.gtr2 || []) : ev.chords.concat(ev.line);   // these views do not draw the line
+  const all = gv ? ev.chords.concat(ev.gtr2 || [], lead) : (rv || S.view === 'bass') && ev.chords.length ? ev.chords : ev.chords.concat(ev.line);   // these views do not draw the line
   let lo = Math.min(...all.map(e => e[2])) - 2, hi = Math.max(...all.map(e => e[2])) + 2;
   const W = ev.total, H = hi - lo + 1, sc = new Set(E.scalePcs(k));
   let s = `<svg class="pr" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">`;
@@ -2306,13 +2323,14 @@ function pianoRoll() {
     const mute = RH.G.isTag(e[5]) && ['pm', 'pmc', 'dead'].includes(RH.G.untag(e[5]).art) ? 0.55 : 1;
     s += `<rect x="${e[0] + 0.01}" y="${hi - e[2] + 0.08}" width="${Math.max(0.04, e[1] - 0.02)}" height=".84" rx=".12" fill="${col}" opacity="${(chOp * mute * (0.55 + e[3] / 280)).toFixed(2)}"/>`; });
   if (gv && ev.gtr2) ev.gtr2.forEach(e => { if (!ev.chords.some(x => x[2] === e[2] && Math.abs(x[0] - e[0]) < 0.02)) s += `<rect x="${e[0] + 0.01}" y="${hi - e[2] + 0.08}" width="${Math.max(0.04, e[1] - 0.02)}" height=".84" rx=".12" fill="#5fd38d" opacity="${(['pm', 'pmc', 'dead'].includes(RH.G.untag(e[5]).art) ? 0.5 : 0.85)}"/>`; });   // (where both play the same note, the first guitar's shows)
+  lead.forEach(e => { s += `<rect x="${e[0]}" y="${hi - e[2] + 0.06}" width="${Math.max(0.05, e[1])}" height=".88" rx=".12" fill="${e.k === 'lead' ? '#ffb547' : '#ff7a59'}" opacity="${leadOn(e.k) ? 0.9 : 0.3}"/>`; });
   if (!rv && S.view !== 'bass') ev.line.forEach(e => { s += `<rect x="${e[0]}" y="${hi - e[2] + 0.06}" width="${Math.max(0.05, e[1])}" height=".88" rx=".12" fill="#ffb547" opacity="${S.M.playMel ? (0.55 + e[3] / 300) : 0.3}" stroke="#1b1b1b" stroke-width=".02"/>`; });
   s += `<line id="playhead" x1="0" x2="0" y1="0" y2="${H}" stroke="#fff" stroke-width="1.5" vector-effect="non-scaling-stroke" style="display:none"/>`;
   s += '</svg>';
   const labels = ev.starts.map((st, i) => `<span style="left:${st / W * 100}%;width:${S.prog[i].beats / W * 100}%">${esc(E.chordName(sch(S.prog[i]), k))}</span>`).join('');
   const keysCol = []; for (let p = hi; p >= lo; p--) keysCol.push(`<i class="${[1,3,6,8,10].includes(p % 12) ? 'bk' : ''}">${p % 12 === 0 ? liveNoteName(p) : ''}</i>`);
   return `<div class="prhead">${labels}</div><div class="prbody"><div class="prkeys" style="grid-template-rows:repeat(${H},1fr)">${keysCol.join('')}</div>${s}</div>
-    <div class="prfoot">${S.view === 'bass' ? (() => { const b = ev.chords.filter(e => e[4] === 2); return b.length + ' bass notes · ' + ev.total + ' beats · range ' + (b.length ? liveNoteName(Math.min(...b.map(e => e[2]))) + '–' + liveNoteName(Math.max(...b.map(e => e[2]))) : '—'); })() : (rv ? ev.chords.length + (gv ? ' guitar notes' + (ev.gtr2 ? ' · <span style="color:#5fd38d">second guitar in green</span>' : '') : ' chord' + (ev.gtr.length ? ' and guitar' : '') + ' notes') : ev.line.length + ' ' + (S.M.mode === 'arp' ? 'arp' : 'melody') + ' notes') + ' · ' + ev.total + ' beats · range ' + (r => liveNoteName(Math.min(...r.map(e => e[2]).concat([127]))) + '–' + liveNoteName(Math.max(...r.map(e => e[2]).concat([0]))))(rv ? ev.chords : ev.line)}</div>`;
+    <div class="prfoot">${S.view === 'bass' ? (() => { const b = ev.chords.filter(e => e[4] === 2); return b.length + ' bass notes · ' + ev.total + ' beats · range ' + (b.length ? liveNoteName(Math.min(...b.map(e => e[2]))) + '–' + liveNoteName(Math.max(...b.map(e => e[2]))) : '—'); })() : (rv ? ev.chords.length + (gv ? ' guitar notes' + (ev.gtr2 ? ' · <span style="color:#5fd38d">' + (doubles() ? 'the second guitar plays the same notes' : 'second guitar in green') + '</span>' : '') + (lead.length ? ' · <span style="color:#ffb547">lead in orange</span>' + (ev.lead2 ? ' · <span style="color:#ff7a59">second lead in red</span>' : '') : '') : ' chord' + (ev.gtr.length ? ' and guitar' : '') + ' notes') : ev.line.length + ' ' + (S.M.mode === 'arp' ? 'arp' : 'melody') + ' notes') + ' · ' + ev.total + ' beats · range ' + (r => liveNoteName(Math.min(...r.map(e => e[2]).concat([127]))) + '–' + liveNoteName(Math.max(...r.map(e => e[2]).concat([0]))))(gv ? all : rv ? ev.chords : ev.line)}</div>`;
 }
 
 /* ---------------------------------------------------------- detect view */
@@ -2450,7 +2468,7 @@ const swingOf = part => part === 'gtr' ? (GUITAR() && (RH.GUITAR_STYLES.find(x =
 const SETUP_KEY = 'chordworks-setup', setupGet = () => { try { const o = JSON.parse(localStorage.getItem(SETUP_KEY) || 'null'); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch (e) { return {}; } };
 const setupKeep = (k, v) => { try { localStorage.setItem(SETUP_KEY, JSON.stringify(Object.assign(setupGet(), {[k]: v}))); } catch (e) {} };
 const mySet = k => { const v = S.mine && S.mine[k]; return v && typeof v === 'object' && !Array.isArray(v) ? v : null; };
-const hasPart = f => f(S) || (S.sections || []).some(x => x && f(x)), myGtr = () => hasPart(x => x.R && x.R.guitar && x.R.guitar.on) ? mySet('gtr') : null;
+const hasPart = f => f(S) || (S.sections || []).some(x => x && f(x)), myGtr = () => hasPart(x => x.R && (x.R.guitar && x.R.guitar.on || x.R.lead && x.R.lead.on)) ? mySet('gtr') : null;
 const drumClean = o => o && typeof o === 'object' && !Array.isArray(o) ? Object.fromEntries(RH.DRUM_VOICES.map(x => [x[0], o[x[0]]]).filter(x => Number.isInteger(x[1]) && x[1] >= -1 && x[1] < 128)) : {};
 function setupNew() { const o = setupGet(), d = drumClean(o.drum), own = drumClean(o.drum && o.drum.mine); if (Object.keys(own).length) d.mine = own;
   if (o.gtr || o.bs) S.mine = {gtr: o.gtr, bs: o.bs}; if (Object.keys(d).length && !S.drum) S.drum = d; }
@@ -2493,13 +2511,15 @@ function guitarSwing(was) {
   if (b && !now && RH.meterOf(METER()).beat === 1) { S.R.swing = b; rhChanged(); setStatus('Swing set to ' + Math.round(b * 100) + '% for the shuffle (▦ Rhythm, under Feel)'); }
   else if (a && !b && now === a && !swingOf('piano')) { S.R.swing = 0; rhChanged(); }   // (not while a Blues piano still needs it)
 }
+// the guitar comes on and Chords goes off: a plugin with keys shares its track with them
+const gtrAlone = () => !gtrOn() && !!RH.G.plug(S.gtr || mySet('gtr')).keys && !!S.M.playChords && !GOUT();
 // the Guitar button. A guitar plugin would play the chords as well: with one, the guitar comes on alone
 function switchGuitar(on) {
   const g = S.R.guitar && typeof S.R.guitar === 'object' ? S.R.guitar : null;
   if (!on) { setGuitar({on: false}); return setStatus('Guitar off' + (S.M.playChords ? '' : '. Chords is off too: turn it on to hear the chords')); }
-  const alone = !!RH.G.plug(S.gtr || mySet('gtr')).keys && !!S.M.playChords && !GOUT(); commit(alone);
+  const alone = gtrAlone(); commit(alone);
   S.R.guitar = Object.assign({}, RH.GUITAR_DEFAULTS, {gate: S.R.gate, strum: S.R.strum, accent: S.R.accent}, g || {style: S.R.pattern === 'sustain' ? 'rock8' : 'pattern'}, {on: true}); delete S.R.guitar.play;
-  if (alone) S.M.playChords = false;
+  if (alone) S.M.playChords = false; gSeat = 'g1';
   rhChanged(); sendPads(); setStatus(alone ? 'Guitar on. Chords turned off: they would play through ' + GP().name + ' too' : S.M.playChords ? 'Guitar on: it plays along with the chords' : 'Guitar on');
 }
 function setGtr(o) { const first = !S.gtr && !myGtr() && mySet('gtr'); S.gtr = Object.assign({plug: 'general', tuning: 'std', str: 'auto', maps: {}}, S.gtr && typeof S.gtr === 'object' ? S.gtr : myGtr() || {}, o); setupKeep('gtr', first ? Object.assign({}, first, o) : S.gtr);   // (first: set before the song has a guitar. Only that one setting is new, the plugin stays remembered)
@@ -2582,7 +2602,7 @@ function renderDrums() {
 let gSetup = false, gtrTempo = 120, gtrT = null;
 // key notes and mutes are timed in milliseconds: after a clear tempo change they are worked out again
 function gtrTempoMoved(bpm) {
-  if (!(bpm > 0) || !(GP().keys || BP().oct || GUITAR() || PICK()) || Math.abs(bpm / gtrTempo - 1) <= 0.03) return;
+  if (!(bpm > 0) || !(GP().keys || BP().oct || GUITAR() || PICK() || LEAD()) || Math.abs(bpm / gtrTempo - 1) <= 0.03) return;
   clearTimeout(gtrT); gtrT = setTimeout(() => { gtrTempo = bpmNow(); refreshPlay(); sendPads(); }, 150);
 }
 function pickRows() {
@@ -2607,7 +2627,7 @@ const rfBars = () => /^[34]\/4$/.test(METER());   // where a style writes four-b
 const rfGridOf = q => RH.riffShape(q, BAR());   // the cells of a bar
 const rfMine = () => { const P = GUITAR(); return !!(P && P.src === 'riff'); };
 const rfHere = () => { const P = GUITAR(); return !!(P && RH.riffOf(P.style)); };
-const rfNow = (o, all) => RH.guitarRiff(SP(), progVoicings(), Object.assign({}, S.R, {meter: METER(), _gtr: gtrR(), _keys: S.prog.map((_, i) => slotKey(i)), _after: afterChord(), _bpm: bpmNow()}, o ? {guitar: Object.assign({}, S.R.guitar, o)} : null), all);   // (the tempo: a style writes a technique only where there is time to hear it)
+const rfNow = (o, all) => RH.guitarRiff(SP(), progVoicings(), Object.assign({}, S.R, {meter: METER(), _gtr: gtrR(), _keys: S.prog.map((_, i) => slotKey(i)), _after: afterChord(), _bpm: bpmNow()}, roomR(), o ? {guitar: Object.assign({}, (roomR() || S.R).guitar, o)} : null), all);   // (the tempo: a style writes a technique only where there is time to hear it)
 /* locked bars of the style: each keeps its strokes and its steps up and down the key when the style, its settings or the variation change, and follows the chords */
 const gLocks = () => (GUITAR() || {}).locks || {};
 const gBar = (b, o) => { const q = rfNow(Object.assign({src: 'style'}, o), true); return q && q.bars[b] != null ? {r: q.bars[b], nt: q.nt[b], s: (o && o.seed) || GUITAR().seed} : null; };
@@ -2630,16 +2650,21 @@ const RF_TIP = {Á: 'Picks one string of the chord and lets it ring', S: 'Slides
 const RF_TAG = {P: 'Ch', C: 'M', M: 'MC', R: 'Lo', H: 'Hi', T: 'Tr', Y: 'Tr', I: 'Tr', B: 'T5', E: 'tm', F: 'm5', V: 'ts', W: 's5', A: 'Ml', Æ: 'Mt', O: 'Md', Q: 'Cl', N: 'Ct', Ø: 'Cd', Á: '1', É: '2', Í: '3', Ó: '4', G: '↗', J: 'h', L: 'p', X: '✕', S: '↗', U: 'h', D: 'p', Z: '◆'};
 // the pitches a riff would play, as one string (to see whether a change of placement is heard)
 function rfPitches(q) { const was = S.R.guitar; let l; S.R.guitar = Object.assign({}, RH.GUITAR_DEFAULTS, was, {src: 'riff'}, RH.riffInto(was, q)); try { l = buildEvents().gtr; } finally { S.R.guitar = was; } return JSON.stringify(l.filter(e => RH.G.isTag(e[5])).map(e => [Math.round(e[0] * 48), e[2]])); }
+// which guitar the riff grid on the page belongs to: the second one while its card is open. Only the grid asks this; what plays never depends on it
+const rfSecond = () => S.view === 'guitar' && seatNow() === 'g2' && seatOn('g2');
+const rf2Mine = () => (GUITAR() || {}).harm === 'own', rf2Stored = () => RH.riff2In(S.R.guitar, METER()), rf2Now = () => { const P = GUITAR(), g = doubles() ? null : RH.gSecondLike(P); return g ? rfNow(g) : rfMine() ? P.riff : rfNow(); };
+const rfOf = two => (two ? {mine: rf2Mine, stored: rf2Stored, now: rf2Now, cur: rf2Stored, write: q => { const P = GUITAR(); S.R.guitar = Object.assign({}, RH.GUITAR_DEFAULTS, S.R.guitar, P.harm === 'own' ? null : {hpl: P.harm}, {harm: 'own'}, RH.riff2Into(S.R.guitar, q)); }}
+  : {mine: rfMine, stored: rfStored, now: () => rfNow(), cur: () => GUITAR().riff, write: rfWrite});
 function rfWrite(q) { S.R.guitar = Object.assign({}, RH.GUITAR_DEFAULTS, S.R.guitar, {src: 'riff'}, RH.riffInto(S.R.guitar, q)); }
-function setRiff(q, msg) { if (!q) return; if (rfMine() && JSON.stringify(q) === JSON.stringify(GUITAR().riff)) return render();   // nothing changed: no undo step
-  commit(); rfWrite(q); rhChanged(); if (msg) setStatus(msg); }
+function setRiff(q, msg) { const g = rfOf(rfSecond()); if (!q) return; if (g.mine() && JSON.stringify(q) === JSON.stringify(g.cur())) return render();   // nothing changed: no undo step
+  commit(); g.write(q); rhChanged(); if (msg) setStatus(msg); }
 // the riff an edit starts from: your own; with none stored yet, a copy of the one that plays
 /* the riff that plays, in a new section beside this one: opened for a chorus, or at half time for a breakdown. This section stays as it is */
 const RF_VARY = {open: ['open', 'Open chorus', 'Open chorus: the same riff with ringing chords instead of palm mutes'], half: ['half', 'Half-time breakdown', 'Half-time breakdown: the same riff, every stroke twice as long']};
 function riffSection(kind) {
   const v = RF_VARY[kind], q = v && S.prog.length && rfHere() ? (rfMine() ? GUITAR().riff : rfNow()) : null, to = q && RH[kind === 'open' ? 'riffOpen' : 'riffHalf'](q, BAR()); if (!to) return;
   commit(); syncCur(); const cur = S.sections[S.cur], sec = JSON.parse(JSON.stringify(cur)), R = sec.R, used = new Set(S.sections.map(x => x.name)), base = cur.name.replace(/ (open|half)( \d+)?$/, '').trim(), short = base.length > 8 ? base.slice(0, 9).replace(/\s+\S*$/, '').slice(0, 8).trim() : base, full = short + ' ' + v[0]; let name = full; for (let i = 2; used.has(name); i++) name = full + ' ' + i;
-  sec.name = name; R.guitar = Object.assign({}, R.guitar, {src: 'riff', locks: null}, RH.riffInto(R.guitar, to)); let bass = false;
+  sec.name = name; R.guitar = Object.assign({}, R.guitar, {src: 'riff', locks: null}, RH.riffInto(R.guitar, to)); if (GUITAR().harm === 'own') { const to2 = RH[kind === 'open' ? 'riffOpen' : 'riffHalf'](GUITAR().riff2, BAR()); if (to2) Object.assign(R.guitar, RH.riff2Into(R.guitar, to2)); } let bass = false;
   if (R.bassGen && typeof R.bassGen === 'object') { bass = R.bass === 'gen' && !!RH.bassMine(R.bassGen, METER()); R.bassGen = Object.assign({}, R.bassGen, {locks: null, lockSig: null}, bass ? {mine: 0} : null); }   // (a bass riff of your own was made for the other rhythm: the player takes over, the riff stays stored)
   { const d = drumSec(), st = RH.GUITAR_STYLES.find(s => s.id === to.from) || {}; if (!d.own && d.style !== 'off') R.drums = Object.assign({}, R.drums, kind === 'open' ? {energy: 2} : {style: d.style === 'guide' ? 'guide' : st.fam === 'metal' ? 'breakdown' : 'half'}); }
   S.sections.splice(S.cur + 1, 0, sec); S.song.forEach(e => { if (e.s > S.cur) e.s++; }); rfBar = 0; switchSection(S.cur + 1);
@@ -2651,7 +2676,7 @@ function riffEnding(V, open) {   // open: nothing follows, so there is nowhere t
   const how = endOf(V); if (!how || !gtrOn() || !rfHere() || !S.prog.length) return null; const n = S.prog.reduce((a, s) => a + s.beats, 0) / BAR();
   return n < 1 - 1e-6 || Math.abs(n - Math.round(n)) > 1e-6 || gBarOwn(Math.round(n) - 1) ? null : open ? 'stop' : how;
 }
-function rfEdit() { if (rfMine()) return GUITAR().riff; if (rfStored()) { setStatus('You already have a riff of your own. Press My riff to edit it, or Replace my riff to start from this one'); return null; } return rfNow(); }
+function rfEdit() { const g = rfOf(rfSecond()); if (g.mine()) return g.cur(); if (g.stored()) { setStatus('You already have a riff of your own. Press My riff to edit it, or Replace my riff to start from this one'); return null; } return g.now(); }
 // what a click on a step writes: the brush, or an accent when that note is already there
 function rfNext(q, beat, i, mod) {
   const c = (RH.riffBeats(q.bars[rfBar] || '', rfGridOf(q))[beat] || '')[i], up = c && c.toUpperCase(), L = rfLetter(); if (!c) return null;
@@ -2668,8 +2693,8 @@ const rfPitch = s => { const n = Math.floor(s); return (n ? (n > 0 ? '+' : '−'
 // a cell of six 16ths is wider, and has no triplet
 const rfCols = beats => beats.some(b => b.length > 4) ? beats.map(b => (b.length > 4 ? 6 : 4) + 'fr').join(' ') : `repeat(${beats.length},1fr)`;
 const rfTripBtn = (act, b, k) => b.length > 4 ? '' : `<button data-act="${act}" data-b="${k}" class="rftrip${b.length === 3 ? ' on' : ''}" title="Beat ${k + 1}: four 16ths or a triplet">${b.length === 3 ? 'Triplet' : '16ths'}</button>`;
-function riffCard() {
-  const P = GUITAR(), mine = rfMine(), q = mine ? P.riff : rfNow(), have = !!rfStored(), n = rfGridOf(q), nc = n.length || n, st = RH.GUITAR_STYLES.find(s => s.id === P.style); if (!q) return '';
+function riffCard(two) {
+  const P = GUITAR(), G = rfOf(two), mine = G.mine(), q = mine ? G.cur() : G.now(), have = !!G.stored(), n = rfGridOf(q), nc = n.length || n, st = RH.GUITAR_STYLES.find(s => s.id === (two && q ? q.from : P.style)) || {name: ''}; if (!q) return '';
   rfBar = Math.max(0, Math.min(q.bars.length - 1, rfBar)); const bars = q.bars.map(b => RH.riffBeats(b, n).slice(0, nc)), beats = bars[rfBar];
   let held = '.'; for (let k = 1; k <= bars.length && !rfOn(held); k++) { const s = bars[(rfBar - k + bars.length) % bars.length].join('').replace(/-+$/, ''); if (s) { held = s[s.length - 1]; break; } }
   const mini = l => `<span class="rfmini">${l.map(b => `<span>${[...b].map(c => `<i class="${rfOn(c) ? 'k' + cls(c) : c === '-' ? 'kt' : ''}"></i>`).join('')}</span>`).join('')}</span>`;
@@ -2679,11 +2704,11 @@ function riffCard() {
       <div class="rfcells rfnotes" style="grid-template-columns:repeat(${b.length},1fr)">${[...b].map((c, i) => { const s = RH.riffStep((notes[k] || '')[i]); return RH.riffPitched(c) ? `<button data-act="rfnote" data-b="${k}" data-i="${i}" class="rfn${s ? ' on' : ''}" title="Beat ${k + 1}, step ${i + 1}: ${say(s)}. Click: ${{'+': 'a step up. Shift+click: a step down', '-': 'a step down. Shift+click: a step up', '8': 'an octave up. Shift+click: an octave down', '-8': 'an octave down. Shift+click: an octave up', '#': 'a half tone up, or back', '0': 'back to 0'}[rfNote]}">${rfPitch(s)}</button>` : '<span></span>'; }).join('')}</div>
       ${rfTripBtn('rftrip', b, k)}</div>`).join('');
   return `<div class="card riffcard${mine ? '' : ' gen'}">
-    <div class="row"><h5 style="margin-right:auto">Riff · ${esc(st.name)}</h5>${(l => l.length ? `<select data-act="rfready" class="rfready" title="Riffs written for this time signature. The one you choose becomes My riff: change it as you like. Undo brings yours back"><option value="">Ready-made riffs…</option>${l.map(([g, n]) => `<optgroup label="${g}">${n.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join('')}</optgroup>`).join('')}</select>` : '')(RH.guitarReady(METER()))}${!mine && have ? '<button data-act="rfcopy" title="Your riff becomes a copy of the one shown here">Replace my riff</button>' : ''}
-      <span class="seg">${[['style', 'From the style', 'The style writes the riff'], ['riff', 'My riff', have ? 'Play and edit your own riff' : 'Start your own riff from the one that plays']].map(([v, l, tip]) => `<button data-act="rfsrc" data-v="${v}" class="${(mine ? 'riff' : 'style') === v ? 'on' : ''}" title="${tip}">${l}</button>`).join('')}</span></div>
+    <div class="row"><h5 style="margin-right:auto">${two ? 'Guitar 2 · riff' : 'Riff · ' + esc(st.name)}</h5>${two ? '' : (l => l.length ? `<select data-act="rfready" class="rfready" title="Riffs written for this time signature. The one you choose becomes My riff: change it as you like. Undo brings yours back"><option value="">Ready-made riffs…</option>${l.map(([g, n]) => `<optgroup label="${g}">${n.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join('')}</optgroup>`).join('')}</select>` : '')(RH.guitarReady(METER()))}${!mine && have ? '<button data-act="rfcopy" title="Your riff becomes a copy of the one shown here">Replace my riff</button>' : ''}
+      <span class="seg">${[two ? ['style', 'From the player', 'It plays what is chosen under Plays'] : ['style', 'From the style', 'The style writes the riff'], ['riff', 'My riff', have ? 'Play and edit your own riff' : 'Start your own riff from the one that plays']].map(([v, l, tip]) => `<button data-act="rfsrc" data-v="${v}" class="${(mine ? 'riff' : 'style') === v ? 'on' : ''}" title="${tip}">${l}</button>`).join('')}</span></div>
     <div class="row"><span class="lbl">Bar</span>${bars.map((l, i) => `<button data-act="rfbar" data-v="${i}" data-bar="${i}" class="rftab${i === rfBar ? ' on' : ''}" title="Show bar ${i + 1}">${i + 1}${mini(l)}</button>`).join('')}
       ${mine ? `<span class="seg" style="margin-left:auto" title="How long the riff is before it repeats">${RH.RIFF_LEN.map(v => `<button data-act="rflen" data-v="${v}" class="${bars.length === v ? 'on' : ''}">${v}</button>`).join('')}</span><span class="lbl">bars</span>` : ''}</div>
-    ${gBarStrip()}
+    ${two ? '' : gBarStrip()}
     <div class="row rfpal"><span class="lbl">Paint</span>${RH.RIFF_KINDS.map(([v, l]) => `<button data-act="rfbrush" data-v="${v}" title="${RF_TIP[v] || l}" class="rfb k${v === '-' ? 't' : v === '.' ? 'r' : v}${rfBrush === v ? ' on' : ''}">${l}</button>`).join('')}
       <button data-act="rfacc" class="${rfAcc ? 'on' : ''}" title="Paint accented notes">Accent</button></div>
     ${/[CM]/.test(rfBrush) ? `<div class="row rfpal"><span class="lbl">Palm mute</span><span class="seg">${[['', 'From the menu', 'As the Palm mute menu of the guitar says, and it changes with it'], ['pm', 'Loose', 'The palm rests lightly: the note still rings a little'], ['pmc', 'Tight', 'Short and dry'], ['dead', 'Dead', 'Almost no pitch left']].map(([v, l, tip]) => `<button data-act="rfmute" data-v="${v}" class="${rfMute === v ? 'on' : ''}" title="${tip}">${l}</button>`).join('')}</span></div>` : ''}
@@ -2691,9 +2716,9 @@ function riffCard() {
     ${rfBrush === 'T' ? `<div class="row rfpal"><span class="lbl">Tremolo</span><span class="seg">${[[0, 'One note', 'Picks the chord\'s low note'], [1, 'Power chord', 'Picks the low note and its fifth together']].map(([v, l, tip]) => `<button data-act="rftwo" data-v="${v}" class="${+rfTwo === v ? 'on' : ''}" title="${tip}">${l}</button>`).join('')}</span><span class="seg">${[['', 'Open', 'The strings ring'], ['own', 'Muted', 'The muted tremolo of Odin x Ari itself; other sounds get muted strokes'], ['strokes', 'Muted strokes', 'Fast single palm-muted notes, with every sound']].map(([v, l, tip]) => `<button data-act="rfpalm" data-v="${v}" class="${rfPalm === v ? 'on' : ''}" title="${tip}">${l}</button>`).join('')}</span></div>` : ''}
     <div class="row rfpal"><span class="lbl" title="What a click on the number under a note does">Note</span>${RF_NOTE.map(([v, l, tip]) => `<button data-act="rfpitch" data-v="${v}" title="${tip}" class="${rfNote === v ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="rfgrid${nc > 4 ? ' many' : ''}" style="grid-template-columns:${rfCols(beats)}">${cells}</div>
-    <div class="row"><span class="gshint" style="flex:1;min-width:200px">${mine ? 'Click or drag to paint. Click a note again to accent it. Shift+click: hold. Click the number under a note to move it as chosen under Note.' : have ? 'The style plays. Your own riff is kept under My riff.' : 'This is what the style plays. Paint on it to make it your own.'}</span>
+    <div class="row"><span class="gshint" style="flex:1;min-width:200px">${mine ? 'Click or drag to paint. Click a note again to accent it. Shift+click: hold. Click the number under a note to move it as chosen under Note.' : two && /^[3568]$/.test(P.harm) ? 'This is the first guitar\'s riff, which it plays in harmony. Paint on it for a riff of its own; from then on it plays these notes.' : have ? (two ? 'The player' : 'The style') + ' plays. Your own riff is kept under My riff.' : `This is ${two && RH.gHarmPart(P) === 'pick' ? 'close to ' : ''}what the ${two ? 'second guitar' : 'style'} plays. Paint on it to make it your own.`}</span>
       ${mine ? `${bars.length > 1 ? '<button data-act="rfdup" data-v="next" title="Copy this bar onto the next one">Copy to next bar</button><button data-act="rfdup" data-v="all" title="Every bar plays this one">Copy to all</button>' : ''}<button data-act="rfclear" title="Only rests in this bar">Clear bar</button>` : ''}</div>
-    ${S.prog.length ? `<div class="row"><span class="lbl" title="The same riff for another part of the song. This section stays as it is">New section</span>${Object.keys(RF_VARY).map(k => `<button data-act="rfvary" data-v="${k}" title="${RF_VARY[k][2]}, in a new section next to this one">${RF_VARY[k][1]}</button>`).join('')}</div>` : ''}
+    ${S.prog.length && !two ? `<div class="row"><span class="lbl" title="The same riff for another part of the song. This section stays as it is">New section</span>${Object.keys(RF_VARY).map(k => `<button data-act="rfvary" data-v="${k}" title="${RF_VARY[k][2]}, in a new section next to this one">${RF_VARY[k][1]}</button>`).join('')}</div>` : ''}
   </div>`;
 }
 /* the bass guitar's riff on a grid (𝄢 Bass → Bass guitar): what the player plays, or your own (S.R.bassGen.mine, .riff; see bassRiffEvents). The same handling as the guitar's riff card */
@@ -2744,12 +2769,15 @@ function bassRiffCard() {
       ${mine ? `${bars.length > 1 ? '<button data-act="bfdup" data-v="next" title="Copy this bar onto the next one">Copy to next bar</button><button data-act="bfdup" data-v="all" title="Every bar plays this one">Copy to all</button>' : ''}<button data-act="bfclear" title="Only rests in this bar">Clear bar</button>` : ''}</div>
   </div>`;
 }
+// the guitar styles by their groups, for the menus
+const famOf = f => RH.GUITAR_STYLES.filter(s => (s.grp || (s.modern ? 'modern' : s.fam)) === f);
+const fams = [['rock', 'Rock'], ['metal', 'Metal'], ['modern', 'Modern metal'], ['clean', 'Clean'], ['picked', 'Picked'], ['soul', 'Funk and soul'], ['pop', 'Pop and indie'], ['post', 'Post-rock'], ['roots', 'Blues and country'], ['jazz', 'Jazz']];
+let gMore = false;
 function guitarCard() {
   const P = GUITAR(), G = RH.G, plug = GP(), st = RH.GUITAR_STYLES.find(s => s.id === P.style), opt = (v, l, cur) => `<option value="${v}"${cur === v ? ' selected' : ''}>${esc(l)}</option>`;
   const sel = (k, opts, tip) => `<select data-act="gsel" data-k="${k}" title="${tip}">${opts.map(([v, l]) => opt(v, l, P[k])).join('')}</select>`;
   const set = (k, opts, cur, tip) => `<select data-act="gset" data-k="${k}" title="${tip}">${opts.map(([v, l]) => opt(v, l, cur)).join('')}</select>`;
-  const famOf = f => RH.GUITAR_STYLES.filter(s => (s.grp || (s.modern ? 'modern' : s.fam)) === f);
-  const fams = [['rock', 'Rock'], ['metal', 'Metal'], ['modern', 'Modern metal'], ['clean', 'Clean'], ['picked', 'Picked'], ['soul', 'Funk and soul'], ['pop', 'Pop and indie'], ['post', 'Post-rock'], ['roots', 'Blues and country']], styles = `<select data-act="gsel" data-k="style" title="How the guitar plays the chords">${opt('pattern', 'Your pattern', P.style)}${fams.map(([f, l]) => `<optgroup label="${l}">${famOf(f).map(s => opt(s.id, s.name, P.style)).join('')}</optgroup>`).join('')}</select>`;
+  const styles = `<select data-act="gsel" data-k="style" title="How the guitar plays the chords">${opt('pattern', 'Your pattern', P.style)}${fams.map(([f, l]) => `<optgroup label="${l}">${famOf(f).map(s => opt(s.id, s.name, P.style)).join('')}</optgroup>`).join('')}</select>`;
   let info = '';
   if (S.prog.length) {
     const pl = gSongShapes(), seen = new Set(), l = []; pl.forEach((x, i) => { const s = E.chordName(sch(S.prog[i]), slotKey(i)) + ' ' + gShapeName(x); if (!seen.has(s)) { seen.add(s); l.push(`<span>${esc(s)}</span>`); } });
@@ -2763,24 +2791,25 @@ function guitarCard() {
   const pct = (k, l, tip) => { const v = Math.round((P[k] == null ? S.R[k] || 0 : P[k]) * 100); return `<span class="lbl" title="${tip}">${l}</span><span class="row"><input type="range" min="0" max="100" value="${v}" data-act="grange" data-k="${k}"><span class="rv">${v}%</span></span>`; };
   const strum = P.strum == null ? S.R.strum || 0 : P.strum;
   return `<div class="card pianocard"><h5>🎸 Guitar</h5><div class="row"><button data-act="gtron" class="${gtrOn() ? 'on' : ''}">${gtrOn() ? 'On' : 'Off'}</button>${rfMine() ? '' : '<button data-act="groll" class="on" style="margin-left:auto" title="Another variation of the same style">🎲 New variation</button>'}</div>
-      ${also && plug.keys && gtrOn() && !GOUT() ? `<div class="gnote gwarn">Chords and guitar share this track, so ${esc(plug.name)} plays the chords too. Give one of them its own track here, or turn Chords off.</div>` : ''}
-      ${VST ? '<div class="gnote">The guitar goes out on MIDI channel 4, the chords on channel 1 (⇶ Outputs).</div>' : `<div class="row" style="margin-top:8px"><span class="seg" title="Which track the guitar and the chords play on (the same setting as in ⇶ Outputs)">${[['here', 'With the chords'], ['gtr', 'Guitar on a Part'], ['chords', 'Chords on a Part']].map(([v, l], i) => `<button data-act="outgtr" data-v="${v}" class="${GOUT() === i ? 'on' : ''}">${l}</button>`).join('')}</span></div>
-      ${GOUT() ? `<div class="gnote">${GOUT() === 1 ? 'The guitar plays on its own track (ChordWorks Part: Guitar).' : 'The guitar plays on this track, the chords on theirs (ChordWorks Part: Chords).'}${MAX ? ` <span class="gpart">${partStatusHTML()}</span>` : ''}</div>` : ''}`}
-      <div class="kv" style="margin-top:8px"><span class="lbl">Guitar sound</span>${set('plug', G.PLUGS.map(x => [x.id, x.name]), plug.id, 'General works with every guitar sound. For Odin, ChordWorks also sends the notes that choose the articulation and the string')}
+      ${also && plug.keys && gtrOn() && !GOUT() ? `<div class="gnote gwarn">Chords and guitar share this track, so ${esc(plug.name)} plays the chords too. Give one of them its own track under Guitar setup, or turn Chords off.</div>` : ''}
+      <div class="kv" style="margin-top:8px">
         <span class="lbl">Style</span>${styles}
         <span class="lbl">Chords</span>${sel('shape', st && st.pick ? RH.GUITAR_SHAPE.filter(x => RH.gPickShape(x[0])) : RH.GUITAR_SHAPE, 'Which notes of the chord the guitar plays. Thirds and Sixths: two high notes, low notes and chugs stay on the root. Blues shuffle: the fifth on one beat, the sixth on the next; turn Swing up for the shuffle')}
         ${still && !st.mut ? '' : `<span class="lbl">Palm mute</span>${sel('mute', RH.GUITAR_MUTE, 'How the muted hits of a style sound')}`}
-        ${!rfMine() && P.style !== 'pattern' && (st.fam === 'rock' || st.fam === 'metal') && /^[34]\/4$/.test(METER()) ? `<span class="lbl">Muted notes in</span>${sel('sub', RH.GUITAR_SUB, 'The subdivision of the muted runs')}` : ''}
+        <span class="lbl">Fills</span>${sel('fill', RH.GUITAR_FILL, 'Short runs or chugs at the end of a bar that lead into the next chord')}
+        ${rfMine() ? '' : `<span class="lbl" title="From the plain riff to more variation, extra chugs and fills">Simple–Busy</span><span class="row"><input type="range" min="0" max="100" value="${Math.round(P.amt * 100)}" data-act="grange" data-k="amt"><span class="rv">${Math.round(P.amt * 100)}%</span></span>`}
+</div>
+      <button class="ghost gsetbtn" data-act="gmore" title="The finer settings of the style">${gMore ? '▾' : '▸'} More${gMore ? '' : ': notes, techniques, picking, strum'}</button>
+      ${gMore ? `<div class="kv">${!rfMine() && P.style !== 'pattern' && (st.fam === 'rock' || st.fam === 'metal') && /^[34]\/4$/.test(METER()) ? `<span class="lbl">Muted notes in</span>${sel('sub', RH.GUITAR_SUB, 'The subdivision of the muted runs')}` : ''}
         ${!rfMine() && P.style !== 'pattern' && (st.fam === 'rock' || st.fam === 'metal') && (/^[34]\/4$/.test(METER()) || st.id === 'tremline') && (P.shape === 'auto' ? st.shape : P.shape) !== 'boogie' ? `<span class="lbl">Riff notes</span>${sel('move', RH.GUITAR_MOVE, 'Rock and metal riffs step away to other notes of the key and come home again. Darker: also to two tense notes, the one right above the key\'s home note and the tritone (in E minor F and B flat), under every chord. Best in minor keys. Or every hit stays on the chord')}` : ''}
         ${!rfMine() && !/^(pattern|trem|arena)$/.test(P.style) && (st.fam === 'rock' || st.fam === 'metal') && /^[34]\/4$/.test(METER()) ? `<span class="lbl">Techniques</span>${sel('tech', RH.GUITAR_TECH, 'Slides, hammer-ons, pull-offs and, in metal, squeals. A few: at most one at the end of every fourth bar. More: every second bar')}` : ''}
         ${!/^(trem|tremline|pattern)$/.test(st.id) ? `<span class="lbl">Picking</span>${sel('pick', RH.GUITAR_PICK, 'From the style: downstrokes for 8ths and slower, alternate for faster notes. Or all downstrokes, or alternate throughout')}` : ''}
-        <span class="lbl">Fills</span>${sel('fill', RH.GUITAR_FILL, 'Short runs or chugs at the end of a bar that lead into the next chord')}
-        <span class="lbl">Second guitar</span><span class="row"><select data-act="gsel" data-k="harm" title="Another player on a track of its own. In harmony: your riff a third, a fifth, a sixth or an octave higher, low chugs doubled. Or a part of its own: long chords over a chugging riff, picked chords beside strumming, or any other style. With “Fits the first guitar”, ChordWorks chooses the part">${(o => opt('', 'Off', P.harm || '') + `<optgroup label="Your riff in harmony">${o.filter(x => /^[3568]$/.test(x[0])).map(([v, l]) => opt(v, l, P.harm)).join('')}</optgroup><optgroup label="A part of its own">${o.filter(x => RH.gHarmOwn(x[0])).map(([v, l]) => opt(v, l, P.harm)).join('')}</optgroup>`)(RH.GUITAR_HARM)}${fams.map(([f, l]) => `<optgroup label="${l}">${famOf(f).map(s => opt('s:' + s.id, s.name, P.harm)).join('')}</optgroup>`).join('')}</select>${RH.gHarmOwn(P.harm) ? '<button data-act="g2roll" title="Another variation for the second guitar. The first one stays as it is">🎲</button>' : ''}</span>
-        ${rfMine() ? '' : `<span class="lbl" title="From the plain riff to more variation, extra chugs and fills">Simple–Busy</span><span class="row"><input type="range" min="0" max="100" value="${Math.round(P.amt * 100)}" data-act="grange" data-k="amt"><span class="rv">${Math.round(P.amt * 100)}%</span></span>`}
-        ${still ? '' : `<span class="lbl" title="How fast the guitar's strokes go through the strings. Off: as the style plays them">Strum</span><span class="seg">${[[0, 'Off'], [12, 'Tight'], [25, 'Guitar'], [45, 'Slow'], [80, 'Harp']].map(([v, l]) => `<button data-act="gstrum" data-v="${v}" class="${strum === v ? 'on' : ''}">${l}</button>`).join('')}</span>${pct('gate', 'Gate', 'How long the guitar\'s notes last')}`}${pct('accent', 'Accents', 'How much louder the guitar\'s accents are')}</div>
-      ${P.harm ? `<div class="gnote">${P.harm === 'auto' ? `Second guitar: ${esc(RH.gHarmName(P))}. ` : ''}${VST ? 'The second guitar goes out on MIDI channel 5: give it an instrument track of its own.' : 'The second guitar plays on a track of its own (ChordWorks Part: Guitar 2).'}${MAX && !VST ? ` <span class="gpart">${partStatusHTML()}</span>` : ''}</div>` : ''}${info}<div class="gnote">${P.style === 'pattern' ? 'The guitar strums the pattern chosen in ▦ Rhythm.' : rfMine() ? 'Your own riff plays. Choosing a style plays the style again and keeps your riff.' : P.src === 'riff' ? 'Your own riff plays in 4/4 and 3/4. In this time signature the style plays.' : also ? 'The style sets the guitar\'s rhythm. The patterns in ▦ Rhythm are for the chords; a chord with its own rhythm brings the guitar along.' : 'The style sets the rhythm. The patterns in ▦ Rhythm only apply to chords with their own rhythm.'}${bass}</div>
-      <button class="ghost gsetbtn" data-act="gsetup" title="The tuning, where the hand plays, and settings for the guitar plugin">${gSetup ? '▾' : '▸'} Guitar setup: ${esc(G.TUNINGS.find(x => x[0] === plug.tuning)[1])}</button>
-      ${gSetup ? `<div class="kv"><span class="lbl">Tuning</span>${set('tuning', G.TUNINGS.map(x => [x[0], x[1]]), plug.tuning, 'Six strings, or seven or eight for low riffs. In My riff, notes moved down reach the low strings')}
+        ${still ? '' : `<span class="lbl" title="How fast the guitar's strokes go through the strings. Off: as the style plays them">Strum</span><span class="seg">${[[0, 'Off'], [12, 'Tight'], [25, 'Guitar'], [45, 'Slow'], [80, 'Harp']].map(([v, l]) => `<button data-act="gstrum" data-v="${v}" class="${strum === v ? 'on' : ''}">${l}</button>`).join('')}</span>${pct('gate', 'Gate', 'How long the guitar\'s notes last')}`}${pct('accent', 'Accents', 'How much louder the guitar\'s accents are')}</div>` : ''}
+      ${info}<div class="gnote">${P.style === 'pattern' ? 'The guitar strums the pattern chosen in ▦ Rhythm.' : rfMine() ? 'Your own riff plays. Choosing a style plays the style again and keeps your riff.' : P.src === 'riff' ? 'Your own riff plays in 4/4 and 3/4. In this time signature the style plays.' : also ? 'The style sets the guitar\'s rhythm. The patterns in ▦ Rhythm are for the chords; a chord with its own rhythm brings the guitar along.' : 'The style sets the rhythm. The patterns in ▦ Rhythm only apply to chords with their own rhythm.'}${bass}</div>
+      <button class="ghost gsetbtn" data-act="gsetup" title="The guitar sound, its track, the tuning and where the hand plays">${gSetup ? '▾' : '▸'} Guitar setup: ${esc(plug.name)} · ${esc(G.TUNINGS.find(x => x[0] === plug.tuning)[1])}</button>
+      ${gSetup ? `${VST ? '<div class="gnote">The guitar goes out on MIDI channel 4, the chords on channel 1 (⇶ Outputs).</div>' : `<div class="row"><span class="seg" title="Which track the guitar and the chords play on (the same setting as in ⇶ Outputs)">${[['here', 'With the chords'], ['gtr', 'Guitar on a Part'], ['chords', 'Chords on a Part']].map(([v, l], i) => `<button data-act="outgtr" data-v="${v}" class="${GOUT() === i ? 'on' : ''}">${l}</button>`).join('')}</span></div>
+      ${GOUT() ? `<div class="gnote">${GOUT() === 1 ? 'The guitar plays on its own track (ChordWorks Part: Guitar).' : 'The guitar plays on this track, the chords on theirs (ChordWorks Part: Chords).'}</div>` : ''}`}<div class="kv" style="margin-top:8px"><span class="lbl">Guitar sound</span>${set('plug', G.PLUGS.map(x => [x.id, x.name]), plug.id, 'General works with every guitar sound. For Odin, ChordWorks also sends the notes that choose the articulation and the string')}
+        <span class="lbl">Tuning</span>${set('tuning', G.TUNINGS.map(x => [x[0], x[1]]), plug.tuning, 'Six strings, or seven or eight for low riffs. In My riff, notes moved down reach the low strings')}
         ${G.DEEP(plug.tuning).length ? `<span class="lbl">Low power chords</span>${set('lowPow', [['on', 'On the low strings'], ['off', 'On the usual six']], plug.lowPow ? 'on' : 'off', 'Where rock and metal styles play their power chords. In a drop tuning one finger holds them on the low strings. A chord whose root has no lower octave stays where it is')}` : ''}
         <span class="lbl">Position</span>${seg}
         <span class="lbl">Chugs on</span>${sel('ped', RH.GUITAR_PED, 'The note of the single muted hits')}
@@ -2789,18 +2818,215 @@ function guitarCard() {
         ${G.PLUGS.find(x => x.id === plug.id).pow ? `<span class="lbl">Power chords</span>${set('pow', G.POW, plug.powMode, 'Automatic: one note and the plugin\'s own power chord key, which adds the fifth; chords it cannot build are struck with all strings together. Every string: ChordWorks sends the root, the fifth and the octave')}` : ''}` : ''}</div>
         ${G.DEEP(plug.tuning).length ? `<div class="gnote">${plug.keys ? 'In the plugin: the tuning 8str F# Standard, Keyswitch Latching off. ' : ''}The line of a metal style (chugs, single notes, tremolo) plays on the low strings; ${plug.lowPow ? 'the power chords of rock and metal styles go there too' : 'chords stay on the usual six'}. In My riff: Note → Octave down.</div>` : plug.keys ? '<div class="gnote">In the plugin: the same six-string tuning, Keyswitch Latching off.</div>' : ''}` : ''}</div>`;
 }
+// the second guitar's card
+function secondCard() {
+  const P = GUITAR(), on = gtrOn() && !!P.harm, opt = (v, l, cur) => `<option value="${v}"${cur === v ? ' selected' : ''}>${esc(l)}</option>`;
+  return `<div class="card pianocard"><h5>🎸 Second guitar</h5><div class="row"><button data-act="g2on" class="${on ? 'on' : ''}">${on ? 'On' : 'Off'}</button>${on && RH.gHarmOwn(P.harm) && P.harm !== 'own' && !doubles() ? '<button data-act="g2roll" class="on" style="margin-left:auto" title="Another variation for the second guitar. The first one stays as it is">🎲 New variation</button>' : ''}</div>
+      ${on ? `<div class="kv" style="margin-top:8px"><span class="lbl">Plays</span><select data-act="gsel" data-k="harm" title="With the first guitar: its riff again, as a second player would play it, or a third, a fifth, a sixth or an octave higher, low chugs doubled. Or a part of its own: long chords over a chugging riff, picked chords beside strumming, or any other style. With “Fits the first guitar”, ChordWorks chooses the part">${(o => `<optgroup label="With the first guitar">${o.filter(x => /^[13568]$/.test(x[0])).map(([v, l]) => opt(v, l, P.harm)).join('')}</optgroup><optgroup label="A part of its own">${P.harm === 'own' || rf2Stored() ? opt('own', 'My riff', P.harm) : ''}${o.filter(x => RH.gHarmOwn(x[0])).map(([v, l]) => opt(v, l, P.harm)).join('')}</optgroup>`)(RH.GUITAR_HARM)}${fams.map(([f, l]) => `<optgroup label="${l}">${famOf(f).map(s => opt('s:' + s.id, s.name, P.harm)).join('')}</optgroup>`).join('')}</select></div>
+      <div class="gnote">${P.harm === 'auto' ? `Second guitar: ${doubles() ? 'doubles the first one under the solo' : esc(RH.gHarmName(P))}. ` : P.harm === '1' ? 'The first guitar\'s part again, a hair later or softer on each stroke. Pan the two apart. ' : P.harm === 'own' ? 'Your own riff plays. Choosing something else under Plays keeps it. ' : ''}${VST ? 'It goes out on MIDI channel 5: give it an instrument track of its own.' : 'It plays on a track of its own (ChordWorks Part: Guitar 2).'}</div>` : `<div class="gnote">Another player beside the first guitar: the same riff, the riff in harmony, or a part of its own.${gtrOn() ? '' : ' It needs the first guitar, which comes on with it.'}</div>`}</div>`;
+}
+/* ---- the band: the four guitars in a row, and line-ups to start from.
+   g: the first guitar's style, h: what the second plays (P.harm), l and l2: the leads. A band sets only these; chords, bass, drums and tempo stay */
+const BANDS = [
+  {id: 'twin', grp: 'Metal', name: 'Classic metal: twin leads', g: 'gallop', h: '1', l: {style: 'lg:twin', role: 'all'}, l2: {role: 'harm', with: '3'}},
+  {id: 'msolo', grp: 'Metal', name: 'Metal solo over chugs', g: 'chug8', h: '1', l: {style: 'lg:shred', role: 'all'}},
+  {id: 'mtrade', grp: 'Metal', name: 'Metal: two solos trade', g: 'chug8', h: '1', l: {style: 'lg:shred', role: 'all'}, l2: {role: 'turns', turn: 2, with: '3', style: 'lg:blues'}},
+  {id: 'neo', grp: 'Metal', name: 'Metal: neoclassical, solo in harmony', g: 'chug8', h: '1', l: {style: 'lg:neo', role: 'all'}, l2: {role: 'harm', with: '3', style: 'lg:neo'}},
+  {id: 'tapsolo', grp: 'Metal', name: 'Metal: tapping solo', g: 'chug8', h: '1', l: {style: 'lg:tap', role: 'all'}},
+  {id: 'fast', grp: 'Metal', name: 'Fast riff with lead fills', g: 'chug16', h: '1', l: {style: 'lg:shred', role: 'fill'}},
+  {id: 'harmriff', grp: 'Metal', name: 'Gallop, open notes in thirds', g: 'gallop', h: '3'},
+  {id: 'black', grp: 'Metal', name: 'Tremolo line in thirds', g: 'tremline', h: '3'},
+  {id: 'modern', grp: 'Metal', name: 'Modern metal: riff, long chords and a clean line', g: 'synco2', h: 'long', l: {style: 'lg:clean', role: 'all'}},
+  {id: 'blackm', grp: 'Metal', name: 'Tremolo riff and tremolo melody', g: 'trem', h: '1', l: {style: 'lg:trem', role: 'all'}},
+  {id: 'rsolo', grp: 'Rock and blues', name: 'Rock solo over driving 8ths', g: 'rock8', h: '1', l: {style: 'lg:rock', role: 'all'}},
+  {id: 'hard', grp: 'Rock and blues', name: 'Hard rock with answers', g: 'open8', h: 'long', l: {style: 'lg:rock', role: 'answer'}},
+  {id: 'rtrade', grp: 'Rock and blues', name: 'Rock: two solos trade', g: 'rock8', h: '1', l: {style: 'lg:rock', role: 'all'}, l2: {role: 'turns', turn: 2, with: '3', style: 'lg:blues'}},
+  {id: 'blues', grp: 'Rock and blues', name: 'Blues with answers', g: 'shuffle', l: {style: 'lg:blues', role: 'answer', feel: 'triplet'}},
+  {id: 'ballad', grp: 'Rock and blues', name: 'Ballad with a slow solo', g: 'pickintro', l: {style: 'lg:ballad', role: 'all'}},
+  {id: 'intro', grp: 'Clean and pop', name: 'Clean intro, two guitars', g: 'pickintro', h: 's:pickdark'},
+  {id: 'pop', grp: 'Clean and pop', name: 'Pop: mutes, picked chords and a hook', g: 'popmute', h: 'pick', l: {style: 'lg:pop', role: 'all'}},
+  {id: 'indie', grp: 'Clean and pop', name: 'Indie: 8ths, octaves and a clean line', g: 'indie8', h: 's:indieoct', l: {style: 'lg:clean', role: 'all'}},
+  {id: 'post', grp: 'Clean and pop', name: 'Post-rock: tremolo and long chords', g: 'postrock', h: 'long'},
+  {id: 'postlead', grp: 'Clean and pop', name: 'Post-rock: big chords and a tremolo melody', g: 'arena', h: 'long', l: {style: 'lg:trem', role: 'all'}},
+  {id: 'funk', grp: 'Groove and roots', name: 'Funk: chords and a muted line', g: 'funk16', h: 's:funkline'},
+  {id: 'funks', grp: 'Groove and roots', name: 'Funk: chords and a soul lead', g: 'funk16', l: {style: 'lg:soul', role: 'all'}},
+  {id: 'soul', grp: 'Groove and roots', name: 'Soul: backbeat, double stops and answers', g: 'soul', h: 's:soul3', l: {style: 'lg:soul', role: 'answer'}},
+  {id: 'country', grp: 'Groove and roots', name: 'Country: boom-chick, sixths and fills', g: 'country', h: 's:country6', l: {style: 'lg:country', role: 'fill'}},
+  {id: 'csolo', grp: 'Groove and roots', name: 'Country: boom-chick and a lead', g: 'country', l: {style: 'lg:country', role: 'all'}},
+  {id: 'jazz', grp: 'Groove and roots', name: 'Jazz: four to the bar and a jazz line', g: 'four', l: {style: 'lg:jazz', role: 'all'}},
+  {id: 'tune', grp: 'No rhythm guitar', name: 'One lead: a melody', l: {style: 'lg:twin', role: 'all'}},
+  {id: 'slow', grp: 'No rhythm guitar', name: 'One lead: slow solo', l: {style: 'lg:ballad', role: 'all'}},
+  {id: 'solo', grp: 'No rhythm guitar', name: 'One lead: metal solo', l: {style: 'lg:shred', role: 'all'}},
+  {id: 'hook', grp: 'No rhythm guitar', name: 'One lead: pop hook', l: {style: 'lg:pop', role: 'all'}},
+  {id: 'dot', grp: 'No rhythm guitar', name: 'One lead: dotted line for a delay', l: {style: 'lg:delay', role: 'all'}},
+  {id: 'amb', grp: 'No rhythm guitar', name: 'One lead: clean line', l: {style: 'lg:clean', role: 'all'}},
+  {id: 'disco', grp: 'No rhythm guitar', name: 'One lead: muted funk line', l: {style: 'lg:funk', role: 'all'}},
+  {id: 'duo', grp: 'No rhythm guitar', name: 'Two leads in thirds', l: {style: 'lg:twin', role: 'all'}, l2: {role: 'harm', with: '3'}},
+  {id: 'duel', grp: 'No rhythm guitar', name: 'Two solos trade', l: {style: 'lg:shred', role: 'all'}, l2: {role: 'turns', turn: 2, with: '3', style: 'lg:blues'}}];
+// the line-up that plays now, if it is one of the list
+const bandNow = () => { const P = GUITAR(), g = gtrOn(), is = (k, w) => { const L = LEAD(k); return !w ? !leadOn(k) : leadOn(k) && (!w.style || L.style === w.style) && (leadTrip(L) ? 'triplet' : 'straight') === (w.feel || 'straight') && (k === 'lead' ? L.role || 'auto' : leadRole(L)) === w.role && (!w.with || String(L.with || '3') === w.with) && (!w.turn || +(L.turn || 2) === w.turn); };
+  return BANDS.find(b => (b.g ? g && !rfMine() && P.style === b.g && (P.harm || '') === (b.h || '') : !g) && is('lead', b.l) && is('lead2', b.l2) && !LEAD_KEYS.some(k => leadOn(k) && ldMine(k))); };
+function setBand(id) {
+  const b = BANDS.find(x => x.id === id); if (!b) return; const was = (S.R.guitar || {}).style, sw = S.R.swing || 0, chords = S.M.playChords, locks = LEAD_KEYS.some((k, i) => b[i ? 'l2' : 'l'] && S.R[k] && S.R[k].locks && Object.keys(S.R[k].locks).length);
+  asOne(() => {
+    if (b.g) { if (!gtrOn()) switchGuitar(true); S.R.guitar = Object.assign({}, S.R.guitar, {style: b.g, src: 'style', shape: 'auto', harm: b.h || ''}); }
+    else if (GUITAR()) S.R.guitar = Object.assign({}, S.R.guitar, {on: false});
+    guitarSwing(was);
+    LEAD_KEYS.forEach((k, i) => { const w = b[i ? 'l2' : 'l'], old = S.R[k] && typeof S.R[k] === 'object' ? S.R[k] : null; if (!w) { if (old) S.R[k] = Object.assign({}, old, {on: false}); return; }
+      S.R[k] = Object.assign({style: b.l.style, seed: 1 + Math.floor(Math.random() * 999999)}, old, {on: true, play: true, tech: 'some', busy: undefined, scale: undefined, oct: undefined, feel: undefined, mine: undefined, pstyle: undefined}, ...LEAD_OLD.map(x => ({[x]: undefined})), w); if (!ML.leadKind(S.R[k].style)) S.R[k].style = b.l.style; });
+  }, !!b.g && gtrAlone());
+  gSeat = b.g ? 'g1' : 'lead'; rhChanged(); sendPads(); checkParts(); render(); const now = S.R.swing || 0;
+  setStatus('Band: ' + b.name + (now !== sw ? '. Swing ' + Math.round(now * 100) + '%' : '') + (locks ? '. Locked lead bars keep their notes' : '') + (chords && !S.M.playChords ? '. Chords turned off: they would play through ' + GP().name + ' too' : !b.g && !S.M.playChords ? '. Chords is off: turn it on to hear the chords' : ''));
+}
+// the seat whose card is shown: the one chosen last, else the first that plays
+let gSeat = null;
+function seatFresh() { if (gSeat && !seatOn(gSeat)) gSeat = null; }   // another section or song: not on a guitar that is off there
+const seatNow = () => gSeat || (gtrOn() || !leadOn('lead') ? 'g1' : 'lead');
+const seatOn = v => (v === 'g1' ? gtrOn() : v === 'g2' ? gtrOn() && !!GUITAR().harm : leadOn(v));
+function seatSays(v) {
+  if (!seatOn(v)) return 'Off'; const P = GUITAR(), L = LEAD(v);
+  if (v === 'g1') return rfMine() ? 'My riff' : (RH.GUITAR_STYLES.find(x => x.id === P.style) || {}).name;
+  if (v === 'g2') return doubles() ? 'The same part' : RH.gHarmName(P);
+  const r = leadRole(L), n = ML.leadKind(L.style).name; if (leadMine(L)) return 'My line'; return v === 'lead2' && r === 'harm' ? {3: 'In thirds', 5: 'In fifths', 6: 'In sixths', 8: 'An octave apart', 1: 'The same notes'}[L.with || 3] || 'In thirds' : n + ({answer: ' · answers', fill: ' · fills', turns: ' · takes turns'}[r] || '');
+}
+function bandCard() {
+  const at = seatNow(), b = bandNow(), grps = [...new Set(BANDS.map(x => x.grp))], part = MAX && !VST && (GOUT() || HARM() || leadPlays());
+  return `<div class="card bandcard"><div class="row"><h5>🎸 Band</h5><select data-act="band" title="A line-up to start from: which guitars play, and what. Your chords, bass, drums and tempo stay as they are">${b ? '' : `<option value="" selected>${SEATS.some(x => seatOn(x[0])) ? 'Your own line-up' : 'Choose a line-up'}</option>`}${grps.map(g => `<optgroup label="${g}">${BANDS.filter(x => x.grp === g).map(x => `<option value="${x.id}"${b === x ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</optgroup>`).join('')}</select></div>
+    <div class="seats">${SEATS.map(([v, n, ch]) => `<div class="seat s-${v}${v === at ? ' on' : ''}${seatOn(v) ? '' : ' off'}"><button class="sdot" data-act="seaton" data-v="${v}" title="${seatOn(v) ? 'Switch it off' : 'Switch it on'}" aria-label="${n}: ${seatOn(v) ? 'on' : 'off'}"></button><button class="sname" data-act="seat" data-v="${v}" title="Show its settings${VST ? ' (MIDI channel ' + ch + ')' : ''}"><b>${n}</b><span>${esc(seatSays(v))}</span></button></div>`).join('')}</div>${part ? `<div class="gnote"><span class="gpart">${partStatusHTML()}</span></div>` : ''}</div>`;
+}
+const SEATS = [['g1', 'Guitar 1', 4], ['g2', 'Guitar 2', 5], ['lead', 'Lead', 6], ['lead2', 'Lead 2', 7]];
+// the lead guitar's card: what it plays, how busy, and the few things a style does not decide
+let leadMore = false;
+const leadOf = el => (el && el.dataset && el.dataset.l === 'lead2' ? 'lead2' : 'lead');   // which lead a button belongs to
+function setLead(o, k) { k = k || 'lead'; commit(); S.R[k] = Object.assign({style: k === 'lead2' && LEAD('lead') ? LEAD('lead').style : 'lg:twin', seed: 1 + Math.floor(Math.random() * 999999), tech: 'some'}, S.R[k] && typeof S.R[k] === 'object' ? S.R[k] : {}, o); if (!ML.leadKind(S.R[k].style)) S.R[k].style = 'lg:twin'; render(); save(); refreshPlay(); }
+const leadWhere = () => VST ? ' (MIDI channel 6)' : '. It plays where ChordWorks Part is set to Lead';
+function switchLead(on, k) { const tune = !on && leadOn('lead') && !S.M.playMel; k = k || 'lead'; const had = LEADS(k); if (on) gSeat = k; setLead(on ? {on: true, play: true} : {play: false}, k); if (on && !had) { checkParts(); render(); }
+  setStatus(on ? 'Lead guitar on' + leadWhere() : 'Lead guitar off' + (tune ? '. The melody is off too: Melody, next to Play, brings it back' : '')); }
+function leadBarStrip(L, w) {
+  if (!S.prog.length) return ''; const n = melBars(), K = L.locks || {}, nl = Object.keys(K).filter(b => +b < n).length;
+  return `<div class="barstrip"><span class="lbl" title="Locked bars keep their notes when you press 🎲 or change settings">Bars</span>
+    <div class="bars">${Array.from({length: n}, (_, b) => `<span class="barcell${K[b] ? ' locked' : ''}${lockStale(b, L) ? ' stale' : ''}"${lockStale(b, L) ? ' title="The chords under this locked bar changed since you locked it"' : ''}><b>${b + 1}</b>
+      <button data-act="llock" data-l="${w}" data-v="${b}" title="${K[b] ? 'Unlock bar ' + (b + 1) : 'Lock bar ' + (b + 1) + ': keep these notes'}">${K[b] ? '🔒' : '🔓'}</button>
+      <button data-act="lreroll" data-l="${w}" data-v="${b}" title="New notes for bar ${b + 1} only (then locked)">🎲</button>${lockStale(b, L) ? `<button data-act="lrefit" data-l="${w}" data-v="${b}" title="Move the locked notes onto the new chords">↻ fit</button>` : ''}</span>`).join('')}</div>
+    ${nl ? `<button data-act="lunlock" data-l="${w}" class="ghost" title="Unlock every bar">Unlock all (${nl})</button>` : ''}</div>`;
+}
+// what the lead does, in a line under its settings
+const leadSays = (L, K) => { const r = leadRole(L), who = leadHears() ? 'the melody' : gtrOn() ? 'the guitar' : 'the chords', g = on => on && K.solo && soloOn() && GUITAR() ? (GUITAR().harm === 'auto' && doubles() ? ' Under the solo the second guitar doubles the first one.' : '') : '';
+  return r === 'answer' ? `It answers ${who}, in short phrases in this style.` : r === 'fill' ? `Short phrases in this style at the end of every ${(L.busy == null ? K.set.density : +L.busy) >= 0.5 ? 'second' : 'fourth'} bar.` : esc(K.hint) + '.' + (leadHears() && L.role === 'all' ? ' The melody plays too.' : '') + g(true); };
+const leadSel = (w, k, opts, cur, tip) => `<select data-act="lsel" data-l="${w}" data-k="${k}" title="${tip}">${opts.map(([v, l]) => `<option value="${v}"${String(cur) === String(v) ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+// the second lead's card: it plays beside the first
+function leadCard2() {
+  const L = LEAD('lead2'), head = on => `<div class="card pianocard leadcard"><h5>🎸 Second lead</h5><div class="row"><button data-act="lead2on" class="${on ? 'on' : ''}">${on ? 'On' : 'Off'}</button>`; if (!L) return head(false) + `</div><div class="gnote">Two leads in harmony, or two players who take turns.${leadOn('lead') ? '' : ' It needs the first lead, which comes on with it.'}</div></div>`;
+  const w = 'lead2', r = leadRole(L), K = ML.leadKind(L.style), sel = (...a) => leadSel(w, ...a), busy = Math.round((L.busy == null ? K.set.density : L.busy) * 100), own = r !== 'harm' && r !== 'mine', hears = own && S.prog.length ? buildEvents().hears : {};
+  if (r === 'mine') return head(leadOn('lead2')) + `</div><div class="kv" style="margin-top:8px"><span class="lbl">Style</span>${sel('style', ML.LEAD_KINDS.map(k => [k.id, k.name]), L.style, 'What the second lead plays')}${L.role === 'turns' ? `<span class="lbl">First lead</span>${sel('over', [['', 'Keeps to its turns'], ['1', 'Plays all the time']], L.over || '', 'What the first lead does beside your line')}` : ''}</div>
+      <div class="gnote">${leadOn('lead') ? '' : 'It waits for the first lead: switching it on brings both back. '}Your own line plays, with the techniques you painted. Choosing a style, or From the player above the grid, brings the player back and keeps your line.</div>
+      <div class="gnote">${VST ? 'It goes out on MIDI channel 7: give it an instrument track of its own.' : 'It plays on a track of its own (ChordWorks Part: Lead 2).'}</div></div>`;
+  return head(leadOn('lead2')) + `${own ? `<button data-act="lroll" data-l="${w}" class="on" style="margin-left:auto" title="Another line in the same style. Locked bars stay">🎲 New variation</button>` : ''}</div>
+      <div class="kv" style="margin-top:8px"><span class="lbl">Plays</span>${sel('role', [['harm', 'In harmony'], ['turns', 'Takes turns'], ['answer', 'Answers'], ['fill', 'Fills']], r, 'In harmony: the first lead\'s line on other notes. Takes turns: one plays, then the other. Answers and Fills: short phrases in the gaps of the first lead')}
+        ${r === 'turns' ? `<span class="lbl">Turns of</span>${sel('turn', [['1', '1 bar'], ['2', '2 bars'], ['4', '4 bars']], [1, 2, 4].includes(+L.turn) ? L.turn : 2, 'How long each of them plays')}` : ''}
+        ${r === 'harm' || r === 'turns' ? `<span class="lbl">Harmony</span>${sel('with', [['3', 'Thirds'], ['5', 'Fifths'], ['6', 'Sixths'], ['8', 'Octave'], ['1', 'The same notes']], ['5', '6', '8', '1'].includes(String(L.with)) ? L.with : 3, 'How far from the first lead\'s notes, in the key')}` : ''}
+        ${own ? `<span class="lbl">Style</span>${sel('style', ML.LEAD_KINDS.map(k => [k.id, k.name]), L.style, 'What the second lead plays')}
+        ${METER() === '4/4' && !K.straight ? `<span class="lbl">Notes</span>${sel('feel', [['straight', '8ths and 16ths'], ['triplet', 'Triplets']], L.feel || 'straight', 'What the beat is divided into')}` : ''}
+        <span class="lbl" title="From a few long notes to a full line">Simple–Busy</span><span class="row"><input type="range" min="0" max="100" value="${busy}" data-act="lrange" data-l="${w}" data-k="busy"><span class="rv">${busy}%</span></span>
+        ${K.plain ? '' : `<span class="lbl">Techniques</span>${sel('tech', [['off', 'Off'], ['some', 'Some'], ['more', 'More']], L.tech || 'some', 'How often the player slides, hammers on, bends and so on' + (K.tap ? '. The tapped figures are played with any of them' : ''))}`}` : ''}
+        <span class="lbl">Octave</span>${sel('oct', [['', 'By itself'], ['-12', 'Lower'], ['0', 'As written'], ['12', 'Higher']], L.oct == null ? '' : L.oct, 'How high on the neck it plays')}</div>
+      <div class="gnote">${leadOn('lead') ? '' : 'It waits for the first lead: switching it on brings both back. '}${r === 'harm' ? 'It follows the first lead: the same rhythm, bends and slides, on other notes.' : r === 'turns' ? (!hears.lead2 ? 'There is room for one turn only, so both play it in harmony.' : 'The first lead begins.' + (hears.both ? ' The last turn is for both, in harmony.' : '')) : r === 'answer' ? 'Short phrases in this style where the first lead leaves room.' : 'Short phrases in this style at the ends of bars, where the first lead leaves room.'}</div>${own && hears.lead2 ? leadBarStrip(L, w) : ''}
+      <div class="gnote">${VST ? 'It goes out on MIDI channel 7: give it an instrument track of its own.' : 'It plays on a track of its own (ChordWorks Part: Lead 2). Is there no Lead 2 in that menu? Replace the file ChordWorks Part.amxd with the new one.'}</div></div>`;
+}
+function leadCard() {
+  const L = LEAD('lead'), on = leadOn('lead'); if (!L) return `<div class="card pianocard leadcard"><h5>🎸 Lead guitar</h5><div class="row"><button data-act="leadon">Off</button></div><div class="gnote">Solos and melodies with bends and vibrato, on a track of their own, for a guitar sound or a synth. It plays with or without the guitar, and beside a melody.</div></div>`;
+  const mine = !!leadMine(L), K = ML.leadKind(L.style), sel = (...a) => leadSel('lead', ...a), busy = Math.round((L.busy == null ? K.set.density : L.busy) * 100), own = (S.gtr || myGtr() || {}).lead || '';
+  return `<div class="card pianocard leadcard"><h5>🎸 Lead guitar</h5><div class="row"><button data-act="leadon" class="${on ? 'on' : ''}">${on ? 'On' : 'Off'}</button>${mine ? '' : '<button data-act="lroll" class="on" style="margin-left:auto" title="Another line in the same style. Locked bars stay">🎲 New variation</button>'}</div>
+      <div class="kv" style="margin-top:8px"><span class="lbl">Style</span>${sel('style', ML.LEAD_KINDS.map(k => [k.id, k.name]), L.style, 'What the lead guitar plays')}
+        ${mine ? '' : `<span class="lbl">Plays</span>${sel('role', [['auto', 'Fits the others'], ['all', 'All the time'], ['answer', 'Answers'], ['fill', 'Fills']], L.role || 'auto', 'When it plays. Fits the others: it answers a melody, and plays all the time without one. Answers: in the gaps of the melody, the guitar or the chords, or every second bar. Fills: at the end of every second or fourth bar')}
+        ${METER() === '4/4' && !K.straight ? `<span class="lbl">Notes</span>${sel('feel', [['straight', '8ths and 16ths'], ['triplet', 'Triplets']], L.feel || 'straight', 'What the beat is divided into')}` : ''}
+        <span class="lbl" title="From a few long notes to a full line">Simple–Busy</span><span class="row"><input type="range" min="0" max="100" value="${busy}" data-act="lrange" data-k="busy"><span class="rv">${busy}%</span></span>
+        ${K.plain ? '' : `<span class="lbl">Techniques</span>${sel('tech', [['off', 'Off'], ['some', 'Some'], ['more', 'More']], L.tech || 'some', 'How often the player slides, hammers on, bends and so on' + (K.tap ? '. The tapped figures are played with any of them' : ''))}`}`}</div>
+      <div class="gnote">${mine ? 'Your own line plays, with the techniques you painted. Choosing a style brings the player back and keeps your line.' : leadSays(L, K)}</div>${mine ? '' : leadBarStrip(L, 'lead')}
+      <button class="ghost gsetbtn" data-act="leadmore" title="Octave, scale, sound and pitch wheel">${leadMore ? '▾' : '▸'} More</button>
+      ${leadMore ? `<div class="kv">${mine ? '' : `<span class="lbl">Octave</span>${sel('oct', [['', 'By itself'], ['-12', 'Lower'], ['0', 'As written'], ['12', 'Higher']], L.oct == null ? '' : L.oct, 'How high on the neck it plays. By itself: above what rings on the first guitar')}
+        <span class="lbl">Scale</span>${sel('scale', ML.MEL_SCALES, L.scale == null ? K.set.scale : L.scale, 'The notes it chooses from')}`}
+        <span class="lbl">Lead sound</span>${sel('sound', [['', 'The guitar\'s: ' + GP().name]].concat(RH.G.PLUGS.map(x => [x.id, x.id === 'general' ? 'General (any guitar or synth)' : x.name])), own, 'The plugin on the lead\'s track, if it is not the same as the guitar\'s. A synth: General. For the whole song')}
+        <span class="lbl">Pitch wheel</span>${sel('wheel', [['on', 'On'], ['off', 'Off']], WHEEL() ? 'on' : 'off', 'How the lead bends and shakes its notes. The sound, guitar or synth, has to bend by 2 half tones, the usual setting (Odin: Pitch Bend Range or Bend Intensity 2). Off: slides instead of bends. For the whole song')}</div>` : ''}
+      <div class="gnote">${VST ? 'The lead goes out on MIDI channel 6: give it an instrument track of its own.' : 'The lead plays on a track of its own (ChordWorks Part: Lead). Is there no Lead in that menu? Replace the file ChordWorks Part.amxd with the new one.' + (K.plain ? '' : ' Clips written into Live have slides instead of bends.')}</div></div>`;
+}
+/* a lead's line on a grid: what the player plays, or your own (S.R.lead.mine, .riff; see RH.leadLineEvents). The same handling as the guitar's riff card. The lead whose card is open is the one it shows */
+let ldBar = {lead: 0, lead2: 0}, ldBrush = 'N', ldNote = '+', ldAcc = false;
+const ldSeat = () => { const s = seatNow(); return s === 'lead2' ? 'lead2' : 'lead'; };
+const leadMine = L => (L && L.mine && typeof L === 'object' ? RH.leadLineNorm(RH.riffIn(L, METER())) : null), ldStored = w => { const L = LEAD(w); return L ? RH.leadLineNorm(RH.riffIn(L, METER())) : null; }, ldMine = w => !!leadMine(LEAD(w));
+const ldRange = () => { const o = RH.G.OPEN(LP().tuning); return {lo: o[0], hi: o[5] + 21}; };
+const ldEvents = (L, q, at) => RH.leadLineEvents(q, SP(), S.prog.map((_, i) => slotKey(i)), METER(), Object.assign({vel: ML.MEL_DEFAULTS.mel.vel, at}, ldRange()));
+const ldMark = n => (n.scoop ? 's' : n.twang ? 'g' : n.bend ? 'b' : n.duo || n.pair ? 'd' : n.trem ? 't' : n.mute ? 'm' : n.art === 'slide' ? 's' : n.art === 'hammer' || n.art === 'pull' ? 'h' : n.vib ? 'v' : 'n');
+// the line that plays as one of your own: its notes on the straight grid, before Swing, Push and a late hand, each with the technique that is heard
+function ldNow(w) {
+  const L = LEAD(w), A = LEAD('lead'), ev = S.prog.length ? buildEvents() : {}; if (!L || !S.prog.length) return null; const Z = ev[w], H = (ev.hears || {})[w], raw = H ? leadRaw(L, L.seed || 1, true, H) : [], one = w === 'lead2' && ev.hears.lead ? leadRaw(A, A.seed || 1, true, ev.hears.lead) : [], list = [], seen = new Set(); let from = 1e9;
+  (Z ? Z.notes : []).forEach(n => { if (n.twang && !n.art) return; const e = n.with ? one[n.with.id] : raw[n.id]; if (!e) return; if (n.with) from = Math.min(from, e[0]); else seen.add(n.id); list.push({t: e[0], d: e[1], p: n.p, v: n.with ? e[3] - 4 : e[3], m: ldMark(n)}); });
+  if (w !== 'lead2' || leadRole(L) !== 'harm') raw.forEach((e, i) => { if (!seen.has(i) && e[0] < from - 0.05) list.push({t: e[0], d: e[1], p: e[2], v: e[3], m: 'n'}); });
+  const q = RH.leadLineFrom(list, SP(), S.prog.map((_, i) => slotKey(i)), METER(), ML.MEL_DEFAULTS.mel.vel), T = w === 'lead2' && leadRole(L) === 'harm' ? A : L; return q && Object.assign(q, {from: T.style}, leadTrip(T) && METER() === '4/4' ? {even: 1} : null);
+}
+const ldLong = () => Math.ceil(SP().reduce((a, s) => a + s.beats, 0) / BAR() - 1e-6);   // the section in bars
+function ldWrite(q, w) { w = w || ldSeat(); const L = LEAD(w); if (!L) return; S.R[w] = Object.assign({}, L, L.mine ? null : {pstyle: L.style, style: ML.leadKind(q.from) ? q.from : L.style}, {mine: 1}, RH.riffInto(L, q)); }   // (a line is played in the style it was written in; pstyle: the player's own, to go back to)
+function setLine(q, msg) { if (!q) return; const w = ldSeat(); if (ldMine(w) && JSON.stringify(q) === JSON.stringify(ldStored(w))) return render(); commit(); ldWrite(q, w); render(); save(); refreshPlay(); if (msg) setStatus(msg); }
+function ldEdit() { const w = ldSeat(); if (ldMine(w)) return ldStored(w); if (ldStored(w)) { setStatus('You already have a line of your own. Press My line to edit it, or Replace my line to start from this one'); return null; } return ldNow(w); }
+// where a step of the shown bar plays for the first time: its chord
+function ldPlace(q, bar, beat, i) { const mt = RH.meterOf(METER()), sh = RH.lineShape(q), l = RH.lineBeats(q.bars[bar] || '', sh), c = sh.slice(0, beat).reduce((a, x) => a + x / 4, 0), t = bar * mt.bar + c + i * sh[beat] / 4 / l[beat].length, st = ML.slotStarts(SP()).starts; let k = 0; while (k + 1 < st.length && st[k + 1] <= t + 1e-4) k++; return k; }
+const ldPitch = (q, bar, beat, i) => { const k = ldPlace(q, bar, beat, i), R = ldRange(); return RH.linePitch(SP()[k].ch, slotKey(k), RH.lineNotes(q.bars[bar], q.nt[bar], RH.lineShape(q))[beat][i], R.lo, R.hi); };
+const ldStepOf = (q, bar, beat, i, p) => { const k = ldPlace(q, bar, beat, i); return RH.lineStep(SP()[k].ch, slotKey(k), p); };
+function ldNext(q, beat, i, mod) {
+  const c = (RH.lineBeats(q.bars[ldBar[ldSeat()]] || '', RH.lineShape(q))[beat] || '')[i], up = c && c.toUpperCase(); if (!c) return null;
+  if (mod === 'tie') return c === '-' ? '.' : '-';
+  if (mod === 'acc' || mod !== 'drag' && up === ldBrush && !bfPlain(c) && (c === up) === ldAcc) return bfPlain(c) ? c : c === up ? c.toLowerCase() : up;
+  return bfPlain(ldBrush) || ldAcc ? ldBrush : ldBrush.toLowerCase();
+}
+// a step that was empty gets the pitch of the note before it; a note that is there keeps its own
+function ldPut(q, b, i, v) {
+  const w = ldSeat(), bar = ldBar[w], sh = RH.lineShape(q), l = RH.lineBeats(q.bars[bar] || '', sh), c = (l[b] || '')[i]; if (!c || !v) return q; let note = null;
+  if (!RH.bassHit(c) && RH.bassHit(v)) { let p = null; for (let k = bar; k >= 0 && p == null; k--) { const r = k === bar ? l : RH.lineBeats(q.bars[k], sh); for (let x = k === bar ? b : r.length - 1; x >= 0 && p == null; x--) for (let y = (k === bar && x === b ? i : r[x].length) - 1; y >= 0; y--) if (RH.bassHit(r[x][y])) { p = ldPitch(q, k, x, y); break; } } note = p == null ? 0 : ldStepOf(q, bar, b, i, p); }
+  return RH.leadLineSet(q, bar, b, i, v, note);
+}
+// what a click on the note under a step makes of it (down: Shift+click, the other way round); null: off the neck
+function ldMove(q, b, i, down) {
+  const w = ldSeat(), bar = ldBar[w], p = ldPitch(q, bar, b, i), k = ldPlace(q, bar, b, i), sc = E.scalePcs(slotKey(k)), has = x => sc.includes(E.mod12(x)), R = ldRange(); let to = p, d = {'+': 1, '-': -1}[ldNote];
+  if (d) { if (down) d = -d; do to += d; while (!has(to) && Math.abs(to - p) < 13); } else if (ldNote === '8' || ldNote === '-8') to = p + (ldNote === '8' ? 12 : -12) * (down ? -1 : 1); else if (ldNote === '#') { const v = RH.lineNotes(q.bars[bar], q.nt[bar], RH.lineShape(q))[b][i], n = Math.floor(v); return p >= R.hi && v === n ? null : v > n ? n : n + 0.25; } else { const r = SP()[k].ch.root; for (let x = 0; x < 12; x++) { if (E.mod12(p - x) === E.mod12(r)) { to = p - x; break; } if (E.mod12(p + x) === E.mod12(r)) { to = p + x; break; } } if (to < R.lo) to += 12; }
+  return to < R.lo || to > R.hi ? null : ldStepOf(q, bar, b, i, to);
+}
+const LD_TAG = {N: '●', B: '⤴', V: '~', S: '↗', H: 'h', G: 'g', D: '2', M: 'M', T: 'Tr'}, LD_COL = {N: 'R', B: 'Z', V: 'H', S: 'S', H: 'U', G: 'D', D: 'P', M: 'C', T: 'T'};   // the guitar card's colours
+const LD_TIP = {N: 'A picked note', B: 'Bends up into the note. A long one gets vibrato', V: 'A held note with vibrato', S: 'Slides into the note from the one before it', H: 'Hammers the note on or pulls it off, on the string of the note before it. Far apart: tapped', G: 'Struck a half tone lower and hammered on at once', D: 'A second note of the chord below it', M: 'Short, with the palm on the strings', T: 'Picks fast for as long as it is held', '-': 'Holds the note before it', '.': 'Silence'};
+const LD_NOTE = [['+', '+1', 'Each click moves the note one step up the key'], ['-', '−1', 'Each click moves the note one step down the key'], ['8', 'Octave up', 'Moves the note an octave up'], ['-8', 'Octave down', 'Moves the note an octave down'], ['#', '♯', 'A half tone up, for notes outside the key; click again to take it back'], ['0', 'Root', 'The nearest root of the chord']];
+function leadLineCard(w) {
+  const L = LEAD(w); if (!L || !S.prog.length) return ''; const mine = ldMine(w), q = mine ? ldStored(w) : ldNow(w), have = !!ldStored(w), sh = q && RH.lineShape(q), nc = RH.riffCells(q && q.m ? sh : null, RH.meterOf(METER())).length; if (!q) return '';
+  const at = ldBar[w] = Math.max(0, Math.min(q.bars.length - 1, ldBar[w])), bars = q.bars.map(b => RH.lineBeats(b, sh).slice(0, nc)), beats = bars[at], hit = RH.bassHit, kind = c => 'k' + LD_COL[c.toUpperCase()], ev = buildEvents(), H = (ev.hears || {})[w] || {}, B = BAR(), rest = b => mine && H.own && !H.own(b);
+  // what is really played, for the marks that could not be: the line's own numbers
+  const no = new Set(); if (mine && ev[w]) { const from = [], raw = ldEvents(L, q, from), own = H.own ? raw.map((e, i) => i).filter(i => H.own(Math.floor(raw[i][0] / B + 1e-6))) : raw.map((e, i) => i); ev[w].notes.forEach(n => { if (n.with || n.id == null || n.twang && !n.art) return; const x = from[own[n.id]], m = raw[own[n.id]] && raw[own[n.id]][5]; if (x && x.bar === at && m !== 'n' && m !== ldMark(n) && !(m === 'v' && n.bend)) no.add(x.beat + ':' + x.i); }); }
+  let held = '.'; for (let k = 1; k <= at && !hit(held); k++) { const s = bars[at - k].join('').replace(/-+$/, ''); if (s) { held = s[s.length - 1]; break; } }
+  const mini = l => `<span class="rfmini">${l.map(b => `<span>${[...b].map(c => `<i class="${hit(c) ? kind(c) : c === '-' ? 'kt' : ''}"></i>`).join('')}</span>`).join('')}</span>`;
+  const cells = beats.map((b, k) => `<div class="rfbeat"><div class="rfcells" style="grid-template-columns:repeat(${b.length},1fr)">${[...b].map((c, i) => { if (c !== '-') held = c; const up = c.toUpperCase(), a = hit(c) && c === up, name = (RH.LEAD_MARKS.find(x => x[0] === up) || ['', ''])[1], bad = no.has(k + ':' + i);
+    return `<button data-act="ldcell" data-b="${k}" data-i="${i}" class="rf ${hit(c) ? kind(c) : c === '-' && hit(held) ? 't ' + kind(held) : ''}${a ? ' a' : ''}${bad ? ' cannot' : ''}" title="beat ${k + 1}, step ${i + 1}: ${name}${a ? ', accented' : ''}${bad ? '. It cannot be played like this here, so it is played the nearest way' : ''}">${hit(c) ? LD_TAG[up] : c === '-' && hit(held) ? '—' : ''}</button>`; }).join('')}</div>
+      <div class="rfcells rfnotes ldnotes" style="grid-template-columns:repeat(${b.length},1fr)">${[...b].map((c, i) => { if (!hit(c)) return '<span></span>'; const p = liveNoteName(ldPitch(q, at, k, i)); return `<button data-act="ldnote" data-b="${k}" data-i="${i}" class="rfn on" title="Beat ${k + 1}, step ${i + 1}: ${esc(p)}. Click: as chosen under Note. Shift+click: the other way">${esc(p)}</button>`; }).join('')}</div>
+      ${sh[k] !== 4 ? '' : `<button data-act="ldtrip" data-b="${k}" class="rftrip${b.length !== 4 ? ' on' : ''}" title="Beat ${k + 1}: four 16ths, a triplet, or a fast triplet of six">${{4: '16ths', 3: 'Triplet', 6: 'Fast'}[b.length]}</button>`}</div>`).join('');
+  const long = ldLong();
+  return `<div class="card riffcard leadline${mine ? '' : ' gen'}">
+    <div class="row"><h5 style="margin-right:auto">${w === 'lead2' ? 'Lead 2' : 'Lead'} · line</h5>${!mine && have ? '<button data-act="ldcopy" title="Your line becomes a copy of the one shown here">Replace my line</button>' : ''}
+      <span class="seg">${[['player', 'From the player', 'The player decides what to play'], ['mine', 'My line', have ? 'Play and edit your own line' : 'Start your own line from the one that plays']].map(([v, l, tip]) => `<button data-act="ldsrc" data-v="${v}" class="${(mine ? 'mine' : 'player') === v ? 'on' : ''}" title="${tip}">${l}</button>`).join('')}</span></div>
+    <div class="row ldbars"><span class="lbl">Bar</span>${bars.map((l, i) => `<button data-act="ldbar" data-v="${i}" data-bar="${i}" class="rftab${i === at ? ' on' : ''}${rest(i) ? ' off' : ''}" title="Show bar ${i + 1}${rest(i) ? ': the other lead\'s turn' : ''}">${i + 1}${mini(l)}</button>`).join('')}</div>
+    ${mine ? `<div class="row"><span class="lbl">Length</span><span class="seg" title="How long the line is before it repeats">${RH.LEAD_LEN.map(v => `<button data-act="ldlen" data-v="${v}" class="${bars.length === v ? 'on' : ''}">${v}</button>`).join('')}</span><span class="lbl">bars</span></div>` : ''}
+    <div class="row rfpal"><span class="lbl">Paint</span>${RH.LEAD_MARKS.map(([v, l]) => `<button data-act="ldbrush" data-v="${v}" title="${LD_TIP[v]}" class="rfb ${v === '-' ? 'kt' : v === '.' ? 'kr' : kind(v)}${ldBrush === v ? ' on' : ''}">${l}</button>`).join('')}
+      <button data-act="ldacc" class="${ldAcc ? 'on' : ''}" title="Paint accented notes">Accent</button></div>
+    <div class="row rfpal"><span class="lbl" title="What a click on the note under a step does">Note</span>${LD_NOTE.map(([v, l, tip]) => `<button data-act="ldpitch" data-v="${v}" title="${tip}" class="${ldNote === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="rfgrid${nc > 4 ? ' many' : ''}${rest(at) ? ' off' : ''}" style="grid-template-columns:${rfCols(beats)}">${cells}</div>
+    <div class="row"><span class="gshint" style="flex:1;min-width:200px">${rest(at) ? 'The other lead\'s turn: your line is silent in this bar.' : mine ? 'Click or drag to paint. Click a note again to accent it. Shift+click: hold. Click the name under a note to move it.' + (long > bars.length ? ' The names are those of the first time; later it follows the chords there.' : long < bars.length ? ` The section has ${long} ${long === 1 ? 'bar' : 'bars'}: what comes after is not heard.` : '') : have ? 'The player plays. Your own line is kept under My line.' : 'This is what the player plays. Paint on it to make it your own.'}</span>
+      ${mine ? `${bars.length > 1 ? '<button data-act="lddup" data-v="next" title="Copy this bar onto the next one">Copy to next bar</button><button data-act="lddup" data-v="all" title="Every bar plays this one">Copy to all</button>' : ''}<button data-act="ldclear" title="Only rests in this bar">Clear bar</button>` : ''}</div>
+  </div>`;
+}
 // the 🎸 Guitar tab: the part's settings on the left, its riff (or the pattern it strums) and its notes on the right
 function renderGuitar() {
-  const P = GUITAR();
-  if (!P) return `<section class="rhleft"><div class="card pianocard"><h5>🎸 Guitar</h5><div class="row"><button data-act="gtron">Off</button></div><div class="gnote">A riff or strummed part that plays along with the chords, or alone. Works with every guitar sound; for Odin it also sends the notes that choose the articulation and the string.</div></div></section>
-    <section class="rhright"><div class="empty" style="padding-top:80px">The guitar is off in this section.<br><br><button class="on" data-act="gtron">🎸 Turn the guitar on</button></div></section>`;
-  const id = S.R.pattern, pat = RH.patternString(id, S.R);
-  const strums = P.style === 'pattern' ? `<div class="card"><div class="row"><h5 style="margin-right:auto">Strums · ${esc(patName(id))}</h5><button data-act="view" data-v="rhythm" title="Choose or edit the pattern the guitar strums">▦ Edit in Rhythm</button></div>${pat ? stepBars(pat) : ''}<div class="gnote">The guitar strums the same pattern as the chords. Choose a style for a riff of its own.</div></div>`
+  const P = GUITAR(), at = seatNow(), first = at === 'g1', id = S.R.pattern, pat = RH.patternString(id, S.R);
+  const card = at === 'g2' ? secondCard() : at === 'lead' ? leadCard() : at === 'lead2' ? leadCard2() : P ? guitarCard() : '<div class="card pianocard"><h5>🎸 Guitar</h5><div class="row"><button data-act="gtron">Off</button></div><div class="gnote">A riff or strummed part that plays along with the chords, or alone. Works with every guitar sound; for Odin it also sends the notes that choose the articulation and the string.</div></div>';
+  const strums = P && P.style === 'pattern' ? `<div class="card"><div class="row"><h5 style="margin-right:auto">Strums · ${esc(patName(id))}</h5><button data-act="view" data-v="rhythm" title="Choose or edit the pattern the guitar strums">▦ Edit in Rhythm</button></div>${pat ? stepBars(pat) : ''}<div class="gnote">The guitar strums the same pattern as the chords. Choose a style for a riff of its own.</div></div>`
     : '';
-  return `<section class="rhleft">${guitarCard()}${gtrOn() ? `<div class="card drumcard"><div class="row"><h5 style="margin-right:auto">🥁 Drums</h5><button data-act="view" data-v="drums">Open Drums</button></div><div class="gnote">A drum part for this riff: its kick can play with the guitar's strokes.</div></div>` : ''}</section>
-    <section class="rhright">${rfHere() ? riffCard() : strums}
-      <div class="roll">${pianoRoll()}</div>
-    </section>`;
+  return `<section class="rhleft">${bandCard()}${card}${first && gtrOn() ? `<div class="card drumcard"><div class="row"><h5 style="margin-right:auto">🥁 Drums</h5><button data-act="view" data-v="drums">Open Drums</button></div><div class="gnote">A drum part for this riff: its kick can play with the guitar's strokes.</div></div>` : ''}</section>
+    <section class="rhright">${P || LEAD('lead') && S.prog.length ? `${P && first ? rfHere() ? riffCard() : strums : at === 'g2' && seatOn('g2') && S.prog.length ? riffCard(true) : ''}
+      ${at === 'lead' || at === 'lead2' ? leadLineCard(at) : ''}<div class="roll">${pianoRoll()}</div>` : `<div class="empty" style="padding-top:80px">No guitar plays in this section.<br><br>Choose a line-up under Band, or<br><br><button class="on" data-act="gtron">🎸 Turn the guitar on</button></div>`}</section>`;
 }
 function pianoCard() {
   const off = !chordsToo(), P = off ? null : PIANO(), sel = (k, opts, tip) => `<select data-act="psel" data-k="${k}" title="${tip}">${opts.map(([v, l]) => `<option value="${v}"${P[k] === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
@@ -3230,60 +3456,60 @@ function generate(o) {   // o: {adv, size, idea}: rolled as a part of ✦ Idea (
   if (!(o && o.idea)) changed();
 }
 /* ---------------------------------------------------------- ✦ Idea: chords, feel, bass and melody that suit each other
-   S.idea {lock: {chords, feel, gtr, bass, mel}, r: recipe id, at: when} is absent until used. The key, scale and meter stay the user's. */
-const IDEA_PARTS = [['chords', 'Chords'], ['feel', 'Feel'], ['gtr', 'Guitar'], ['bass', 'Bass'], ['mel', 'Melody']];
-// adv: adventure of the chords, size: their notes (3 triads, 4 sevenths) while Notes is on All; piano or pat (block patterns: the first names are 4/4, the others the same idea in 3/4, 6/8, 12/8 and odd meters); bass styles (lh: a piano's left hand is enough on one track); mel or arp settings. [a, b] = a range
+   S.idea {lock: {chords, feel, gtr, lead, bass, mel}, r: recipe id, at: when} is absent until used. The key, scale and meter stay the user's. */
+const IDEA_PARTS = [['chords', 'Chords'], ['feel', 'Feel'], ['gtr', 'Guitar'], ['lead', 'Lead'], ['bass', 'Bass'], ['mel', 'Melody']];
+// adv: adventure of the chords, size: their notes (3 triads, 4 sevenths) while Notes is on All; piano or pat (block patterns: the first names are 4/4, the others the same idea in 3/4, 6/8, 12/8 and odd meters); bass styles (lh: a piano's left hand is enough on one track); mel or arp settings; lead: the lead guitar's styles, where it plays. [a, b] = a range
 const IDEAS = [
-  {id: 'warm', name: 'Warm ballad', adv: [0.1, 0.3], piano: 'ballad', amt: [0.3, 0.75], lh: true, bass: ['root', 'pedal'], bd: [0.2, 0.4], mel: {style: ['hook', 'theme'], density: [0.35, 0.5], rests: [0.2, 0.4], leap: [0.2, 0.35], phrase: [2, 4]}},
-  {id: 'soul', name: 'Late-night soul', adv: [0.45, 0.65], size: 4, piano: 'neosoul', amt: [0.4, 0.8], swing: [0.15, 0.35], lh: true, bass: ['groove'], bd: [0.35, 0.55], mel: {style: ['soul', 'syncopated'], density: [0.4, 0.6], rests: [0.25, 0.45], leap: [0.25, 0.4], scale: ['pent', '']}},
-  {id: 'sunday', name: 'Sunday lift', adv: [0.3, 0.55], piano: 'gospel', amt: [0.35, 0.7], swing: [0, 0.25], lh: true, bass: ['groove', 'root5'], bd: [0.4, 0.6], mel: {style: ['soul', 'call'], density: [0.4, 0.6], rests: [0.15, 0.3], leap: [0.25, 0.45], scale: ['pent']}},
-  {id: 'club', name: 'Club keys', adv: [0.15, 0.35], piano: 'house', amt: [0.3, 0.6], bass: ['octave', 'groove'], bd: [0.5, 0.7], mel: {style: ['hook', 'synth'], density: [0.35, 0.55], rests: [0.2, 0.4], leap: [0.15, 0.3], repeat: [0.6, 0.85], scale: ['pent', '']}},
-  {id: 'jazz', name: 'Small-room jazz', adv: [0.55, 0.8], size: 4, piano: 'jazz', amt: [0.35, 0.75], swing: [0.5, 0.65], bass: ['walk'], bd: [0.5, 0.6], mel: {style: ['jazz'], density: [0.5, 0.7], rests: [0.2, 0.35], leap: [0.3, 0.5], pickup: [1, 2]}},
-  {id: 'box', name: 'Music box', adv: [0.05, 0.25], size: 3, piano: 'alberti', amt: [0.3, 0.6], lh: true, bass: ['root'], bd: [0.2, 0.3], mel: {style: ['folk', 'straight'], density: [0.45, 0.6], rests: [0.1, 0.2], leap: [0.2, 0.4], phrase: [4], repeat: [0.6, 0.8]}},
-  {id: 'river', name: 'Flowing keys', adv: [0.1, 0.35], size: 3, piano: 'flow', amt: [0.3, 0.6], lh: true, bass: ['root', 'pedal'], bd: [0.2, 0.35], mel: {style: ['theme', 'sparse'], density: [0.3, 0.45], rests: [0.3, 0.45], leap: [0.2, 0.35], phrase: [4]}},
-  {id: 'dusty', name: 'Dusty lo-fi', adv: [0.35, 0.6], size: 4, piano: 'lofi', amt: [0.3, 0.6], swing: [0.25, 0.45], lh: true, bass: ['root', 'groove'], bd: [0.25, 0.4], mel: {style: ['soul', 'sparse'], density: [0.3, 0.45], rests: [0.35, 0.5], leap: [0.2, 0.35], scale: ['pent']}},
-  {id: 'salsa', name: 'Salsa night', adv: [0.15, 0.4], piano: 'montuno', amt: [0.3, 0.6], bass: ['tumbao'], bd: [0.45, 0.6], mel: {style: ['call', 'syncopated'], density: [0.35, 0.5], rests: [0.35, 0.5], leap: [0.2, 0.4], phrase: [2, 4]}},
-  {id: 'film', name: 'Big screen', adv: [0.25, 0.5], piano: 'cinema', amt: [0.2, 0.5], lh: true, bass: ['pedal', 'root'], bd: [0.2, 0.3], mel: {style: ['theme'], density: [0.3, 0.4], rests: [0.2, 0.35], leap: [0.35, 0.55], phrase: [4]}},
-  {id: 'boogie', name: 'Roadhouse boogie', adv: [0.05, 0.25], size: 3, piano: 'boogie', amt: [0.35, 0.65], swing: [0.75, 0.9], lh: true, bass: ['walk'], bd: [0.5, 0.6], mel: {style: ['call', 'straight'], density: [0.35, 0.5], rests: [0.35, 0.5], leap: [0.2, 0.35], scale: ['blues']}},
-  {id: 'dub', name: 'Sunny dub', adv: [0.05, 0.3], size: 3, piano: 'reggae', amt: [0.25, 0.5], bass: ['reggae'], bd: [0.4, 0.55], mel: {style: ['call', 'sparse'], density: [0.3, 0.45], rests: [0.35, 0.5], leap: [0.15, 0.3], scale: ['pent']}},
-  {id: 'radio', name: 'Radio pop', adv: [0.1, 0.3], pat: ['poppush', 'tresillo', 'dotted', 'quarters', 'waltz8', 'six8lilt', 'twelve8', 'longshort'], bass: ['groove', 'rock8'], bd: [0.45, 0.65], mel: {style: ['hook'], density: [0.45, 0.65], rests: [0.15, 0.3], leap: [0.15, 0.3], repeat: [0.6, 0.85], scale: ['pent', '']}},
-  {id: 'camp', name: 'Campfire', adv: [0, 0.2], size: 3, pat: ['strum8', 'strum16', 'waltz', 'six8', 'doowop', 'eighths'], strum: 25, bass: ['root5'], bd: [0.3, 0.4], mel: {style: ['folk', 'hook'], density: [0.4, 0.55], rests: [0.15, 0.3], leap: [0.15, 0.3], scale: ['pent']}},
-  {id: 'cafe', name: 'Beach café', adv: [0.4, 0.6], size: 4, pat: ['bossa', 'jazzwaltz', 'six8lilt', 'shuffle128', 'longshort'], strum: 12, bass: ['root5', 'tumbao'], bd: [0.35, 0.5], mel: {style: ['jazz', 'syncopated'], density: [0.4, 0.55], rests: [0.25, 0.4], leap: [0.25, 0.4], phrase: [2, 4]}},
-  {id: 'funk', name: 'Tight funk', adv: [0.25, 0.5], pat: ['funk', 'charleston', 'jazzwaltz', 'six8off', 'shuffle128', 'stabs'], gate: 0.5, swing: [0.05, 0.25], bass: ['funk'], bd: [0.5, 0.75], mel: {style: ['call', 'busy'], density: [0.35, 0.5], rests: [0.35, 0.5], leap: [0.2, 0.4], scale: ['pent', 'blues']}},
-  {id: 'blue', name: 'Slow blue', adv: [0.25, 0.45], size: 3, pat: ['shuffle', 'halfshuf', 'jazzwaltz', 'six8ballad', 'slowblues', 'shuffle128', 'longshort'], bass: ['walk', 'root'], bd: [0.3, 0.5], mel: {style: ['call', 'straight'], feel: 'triplet', density: [0.4, 0.55], rests: [0.25, 0.45], leap: [0.2, 0.35], scale: ['blues']}},
-  {id: 'drift', name: 'Wide drift', adv: [0.3, 0.55], pat: ['bars', 'halves', 'waltzbar', 'six8dot', 'dot128', 'pulse'], bass: ['pedal', 'root'], bd: [0.2, 0.3], arp: {pattern: ['converge', 'up', 'walk'], rate: ['1/16', '1/8'], octaves: [2], gate: [0.8, 0.95]}},
-  {id: 'drive', name: 'Night drive', adv: [0.15, 0.35], pat: ['eighths', 'halves', 'waltz8', 'six8', 'twelve8', 'drive'], gate: 0.7, bass: ['rock8', 'octave'], bd: [0.6, 0.8], arp: {pattern: ['up', 'updown', 'broken'], rate: ['1/16'], octaves: [1, 2], gate: [0.5, 0.75]}},
-  {id: 'crypt', name: 'Candlelight', adv: [0.15, 0.4], size: 3, piano: 'gothic', amt: [0.35, 0.75], lh: true, bass: ['pedal', 'root'], bd: [0.2, 0.3], mel: {style: ['theme'], density: [0.3, 0.45], rests: [0.25, 0.4], leap: [0.25, 0.45], phrase: [4]}},
-  {id: 'encore', name: 'Encore', adv: [0.05, 0.3], size: 3, piano: 'rock', amt: [0.35, 0.7], lh: true, bass: ['rock8', 'root5'], bd: [0.45, 0.65], mel: {style: ['hook', 'call'], density: [0.4, 0.6], rests: [0.2, 0.35], leap: [0.2, 0.4], repeat: [0.5, 0.75], scale: ['pent', '']}},
-  {id: 'neon', name: 'Neon pulse', adv: [0.1, 0.3], piano: 'synth', amt: [0.3, 0.6], lh: true, bass: ['octave', 'rock8'], bd: [0.6, 0.8], arp: {pattern: ['up', 'updown', 'broken'], rate: ['1/16'], octaves: [2], gate: [0.5, 0.75]}},
-  {id: 'rain', name: 'Rainy window', adv: [0.05, 0.3], size: 3, piano: 'indie', amt: [0.3, 0.6], lh: true, bass: ['root', 'pedal'], bd: [0.2, 0.35], mel: {style: ['hook', 'sparse'], density: [0.3, 0.4], rests: [0.35, 0.5], leap: [0.15, 0.3], phrase: [4], repeat: [0.5, 0.75]}},
-  {id: 'tide', name: 'Slow tide', adv: [0.2, 0.5], piano: 'organ', amt: [0.3, 0.6], lh: true, bass: ['pedal'], bd: [0.2, 0.3], mel: {style: ['theme', 'sparse'], density: [0.3, 0.45], rests: [0.25, 0.4], leap: [0.2, 0.4], phrase: [4]}},
-  {id: 'after', name: 'After hours', adv: [0.35, 0.6], size: 4, pat: ['deepstab', 'offbeat', 'garagestab', 'gate34', 'gate68', 'gate128', 'stabs'], gate: 0.6, bass: ['deephouse'], bd: [0.4, 0.65], mel: {style: ['soul', 'hook'], density: [0.3, 0.45], rests: [0.35, 0.5], leap: [0.15, 0.3], repeat: [0.6, 0.85], scale: ['pent']}},
-  {id: 'warehouse', name: 'Warehouse', adv: [0.2, 0.5], pat: ['technostab', 'gate34', 'gate68', 'gate128', 'stabs'], gate: 0.5, bass: ['techno'], bd: [0.45, 0.75], arp: {pattern: ['up', 'broken', 'converge'], rate: ['1/16'], octaves: [1], gate: [0.35, 0.55]}},
-  {id: 'sunrise', name: 'Sunrise set', adv: [0.1, 0.3], size: 3, pat: ['trancegate', 'tranceoff', 'bars', 'gate34', 'gate68', 'gate128', 'eighths'], gate: 0.7, bass: ['trance'], bd: [0.45, 0.7], mel: {style: ['synth', 'theme'], density: [0.4, 0.6], rests: [0.1, 0.3], leap: [0.25, 0.45], phrase: [2, 4], repeat: [0.6, 0.85]}},
-  {id: 'orbit', name: 'Liquid orbit', adv: [0.3, 0.55], size: 4, pat: ['liquid', 'bars', 'waltzbar', 'six8dot', 'dot128', 'pulse'], bass: ['dnb'], bd: [0.35, 0.65], mel: {style: ['soul', 'hook', 'theme'], density: [0.3, 0.45], rests: [0.3, 0.45], leap: [0.2, 0.4], phrase: [2, 4]}},
-  {id: 'twostep', name: 'Two-step', adv: [0.3, 0.55], size: 4, pat: ['garagestab', 'deepstab', 'gate34', 'gate68', 'gate128', 'stabs'], gate: 0.6, swing: [0.25, 0.45], bass: ['garage2'], bd: [0.4, 0.65], mel: {style: ['soul', 'hook'], density: [0.35, 0.5], rests: [0.3, 0.45], leap: [0.15, 0.3], scale: ['pent', '']}},
-  {id: 'midnight', name: 'Midnight 808', adv: [0.1, 0.35], size: 3, pat: ['trappad', 'trapbell', 'bars', 'waltzbar', 'six8dot', 'dot128', 'pulse'], bass: ['sub808'], bd: [0.3, 0.6], mel: {style: ['hook', 'synth'], density: [0.3, 0.5], rests: [0.3, 0.45], leap: [0.15, 0.35], repeat: [0.65, 0.9], scale: ['pent', '']}},
-  {id: 'crate', name: 'Crate digger', adv: [0.35, 0.6], size: 4, pat: ['boombapchop', 'lofichop', 'jazzwaltz', 'six8lilt', 'shuffle128', 'longshort'], swing: [0.3, 0.55], bass: ['boombap'], bd: [0.35, 0.6], mel: {style: ['soul', 'jazz', 'call'], density: [0.3, 0.45], rests: [0.35, 0.5], leap: [0.2, 0.35], scale: ['pent']}},
+  {id: 'warm', name: 'Warm ballad', adv: [0.1, 0.3], piano: 'ballad', amt: [0.3, 0.75], lh: true, bass: ['root', 'pedal'], bd: [0.2, 0.4], mel: {style: ['hook', 'theme'], density: [0.35, 0.5], rests: [0.2, 0.4], leap: [0.2, 0.35], phrase: [2, 4]}, lead: ['ballad', 'pop', 'clean']},
+  {id: 'soul', name: 'Late-night soul', adv: [0.45, 0.65], size: 4, piano: 'neosoul', amt: [0.4, 0.8], swing: [0.15, 0.35], lh: true, bass: ['groove'], bd: [0.35, 0.55], mel: {style: ['soul', 'syncopated'], density: [0.4, 0.6], rests: [0.25, 0.45], leap: [0.25, 0.4], scale: ['pent', '']}, lead: ['soul', 'jazz']},
+  {id: 'sunday', name: 'Sunday lift', adv: [0.3, 0.55], piano: 'gospel', amt: [0.35, 0.7], swing: [0, 0.25], lh: true, bass: ['groove', 'root5'], bd: [0.4, 0.6], mel: {style: ['soul', 'call'], density: [0.4, 0.6], rests: [0.15, 0.3], leap: [0.25, 0.45], scale: ['pent']}, lead: ['soul', 'ballad']},
+  {id: 'club', name: 'Club keys', adv: [0.15, 0.35], piano: 'house', amt: [0.3, 0.6], bass: ['octave', 'groove'], bd: [0.5, 0.7], mel: {style: ['hook', 'synth'], density: [0.35, 0.55], rests: [0.2, 0.4], leap: [0.15, 0.3], repeat: [0.6, 0.85], scale: ['pent', '']}, lead: ['funk', 'delay', 'pop']},
+  {id: 'jazz', name: 'Small-room jazz', adv: [0.55, 0.8], size: 4, piano: 'jazz', amt: [0.35, 0.75], swing: [0.5, 0.65], bass: ['walk'], bd: [0.5, 0.6], mel: {style: ['jazz'], density: [0.5, 0.7], rests: [0.2, 0.35], leap: [0.3, 0.5], pickup: [1, 2]}, lead: ['jazz']},
+  {id: 'box', name: 'Music box', adv: [0.05, 0.25], size: 3, piano: 'alberti', amt: [0.3, 0.6], lh: true, bass: ['root'], bd: [0.2, 0.3], mel: {style: ['folk', 'straight'], density: [0.45, 0.6], rests: [0.1, 0.2], leap: [0.2, 0.4], phrase: [4], repeat: [0.6, 0.8]}, lead: ['clean', 'pop']},
+  {id: 'river', name: 'Flowing keys', adv: [0.1, 0.35], size: 3, piano: 'flow', amt: [0.3, 0.6], lh: true, bass: ['root', 'pedal'], bd: [0.2, 0.35], mel: {style: ['theme', 'sparse'], density: [0.3, 0.45], rests: [0.3, 0.45], leap: [0.2, 0.35], phrase: [4]}, lead: ['clean', 'ballad']},
+  {id: 'dusty', name: 'Dusty lo-fi', adv: [0.35, 0.6], size: 4, piano: 'lofi', amt: [0.3, 0.6], swing: [0.25, 0.45], lh: true, bass: ['root', 'groove'], bd: [0.25, 0.4], mel: {style: ['soul', 'sparse'], density: [0.3, 0.45], rests: [0.35, 0.5], leap: [0.2, 0.35], scale: ['pent']}, lead: ['soul', 'jazz', 'clean']},
+  {id: 'salsa', name: 'Salsa night', adv: [0.15, 0.4], piano: 'montuno', amt: [0.3, 0.6], bass: ['tumbao'], bd: [0.45, 0.6], mel: {style: ['call', 'syncopated'], density: [0.35, 0.5], rests: [0.35, 0.5], leap: [0.2, 0.4], phrase: [2, 4]}, lead: ['soul', 'jazz']},
+  {id: 'film', name: 'Big screen', adv: [0.25, 0.5], piano: 'cinema', amt: [0.2, 0.5], lh: true, bass: ['pedal', 'root'], bd: [0.2, 0.3], mel: {style: ['theme'], density: [0.3, 0.4], rests: [0.2, 0.35], leap: [0.35, 0.55], phrase: [4]}, lead: ['ballad', 'trem', 'twin']},
+  {id: 'boogie', name: 'Roadhouse boogie', adv: [0.05, 0.25], size: 3, piano: 'boogie', amt: [0.35, 0.65], swing: [0.75, 0.9], lh: true, bass: ['walk'], bd: [0.5, 0.6], mel: {style: ['call', 'straight'], density: [0.35, 0.5], rests: [0.35, 0.5], leap: [0.2, 0.35], scale: ['blues']}, lead: ['blues', 'rock', 'country']},
+  {id: 'dub', name: 'Sunny dub', adv: [0.05, 0.3], size: 3, piano: 'reggae', amt: [0.25, 0.5], bass: ['reggae'], bd: [0.4, 0.55], mel: {style: ['call', 'sparse'], density: [0.3, 0.45], rests: [0.35, 0.5], leap: [0.15, 0.3], scale: ['pent']}, lead: ['clean', 'delay', 'soul']},
+  {id: 'radio', name: 'Radio pop', adv: [0.1, 0.3], pat: ['poppush', 'tresillo', 'dotted', 'quarters', 'waltz8', 'six8lilt', 'twelve8', 'longshort'], bass: ['groove', 'rock8'], bd: [0.45, 0.65], mel: {style: ['hook'], density: [0.45, 0.65], rests: [0.15, 0.3], leap: [0.15, 0.3], repeat: [0.6, 0.85], scale: ['pent', '']}, lead: ['pop', 'clean', 'delay']},
+  {id: 'camp', name: 'Campfire', adv: [0, 0.2], size: 3, pat: ['strum8', 'strum16', 'waltz', 'six8', 'doowop', 'eighths'], strum: 25, bass: ['root5'], bd: [0.3, 0.4], mel: {style: ['folk', 'hook'], density: [0.4, 0.55], rests: [0.15, 0.3], leap: [0.15, 0.3], scale: ['pent']}, lead: ['country', 'pop', 'clean']},
+  {id: 'cafe', name: 'Beach café', adv: [0.4, 0.6], size: 4, pat: ['bossa', 'jazzwaltz', 'six8lilt', 'shuffle128', 'longshort'], strum: 12, bass: ['root5', 'tumbao'], bd: [0.35, 0.5], mel: {style: ['jazz', 'syncopated'], density: [0.4, 0.55], rests: [0.25, 0.4], leap: [0.25, 0.4], phrase: [2, 4]}, lead: ['jazz', 'soul']},
+  {id: 'funk', name: 'Tight funk', adv: [0.25, 0.5], pat: ['funk', 'charleston', 'jazzwaltz', 'six8off', 'shuffle128', 'stabs'], gate: 0.5, swing: [0.05, 0.25], bass: ['funk'], bd: [0.5, 0.75], mel: {style: ['call', 'busy'], density: [0.35, 0.5], rests: [0.35, 0.5], leap: [0.2, 0.4], scale: ['pent', 'blues']}, lead: ['funk', 'soul']},
+  {id: 'blue', name: 'Slow blue', adv: [0.25, 0.45], size: 3, pat: ['shuffle', 'halfshuf', 'jazzwaltz', 'six8ballad', 'slowblues', 'shuffle128', 'longshort'], bass: ['walk', 'root'], bd: [0.3, 0.5], mel: {style: ['call', 'straight'], feel: 'triplet', density: [0.4, 0.55], rests: [0.25, 0.45], leap: [0.2, 0.35], scale: ['blues']}, lead: ['blues', 'ballad']},
+  {id: 'drift', name: 'Wide drift', adv: [0.3, 0.55], pat: ['bars', 'halves', 'waltzbar', 'six8dot', 'dot128', 'pulse'], bass: ['pedal', 'root'], bd: [0.2, 0.3], arp: {pattern: ['converge', 'up', 'walk'], rate: ['1/16', '1/8'], octaves: [2], gate: [0.8, 0.95]}, lead: ['clean', 'delay', 'trem']},
+  {id: 'drive', name: 'Night drive', adv: [0.15, 0.35], pat: ['eighths', 'halves', 'waltz8', 'six8', 'twelve8', 'drive'], gate: 0.7, bass: ['rock8', 'octave'], bd: [0.6, 0.8], arp: {pattern: ['up', 'updown', 'broken'], rate: ['1/16'], octaves: [1, 2], gate: [0.5, 0.75]}, lead: ['delay', 'pop', 'tap']},
+  {id: 'crypt', name: 'Candlelight', adv: [0.15, 0.4], size: 3, piano: 'gothic', amt: [0.35, 0.75], lh: true, bass: ['pedal', 'root'], bd: [0.2, 0.3], mel: {style: ['theme'], density: [0.3, 0.45], rests: [0.25, 0.4], leap: [0.25, 0.45], phrase: [4]}, lead: ['ballad', 'twin', 'neo']},
+  {id: 'encore', name: 'Encore', adv: [0.05, 0.3], size: 3, piano: 'rock', amt: [0.35, 0.7], lh: true, bass: ['rock8', 'root5'], bd: [0.45, 0.65], mel: {style: ['hook', 'call'], density: [0.4, 0.6], rests: [0.2, 0.35], leap: [0.2, 0.4], repeat: [0.5, 0.75], scale: ['pent', '']}, lead: ['rock', 'ballad', 'twin']},
+  {id: 'neon', name: 'Neon pulse', adv: [0.1, 0.3], piano: 'synth', amt: [0.3, 0.6], lh: true, bass: ['octave', 'rock8'], bd: [0.6, 0.8], arp: {pattern: ['up', 'updown', 'broken'], rate: ['1/16'], octaves: [2], gate: [0.5, 0.75]}, lead: ['delay', 'pop', 'shred']},
+  {id: 'rain', name: 'Rainy window', adv: [0.05, 0.3], size: 3, piano: 'indie', amt: [0.3, 0.6], lh: true, bass: ['root', 'pedal'], bd: [0.2, 0.35], mel: {style: ['hook', 'sparse'], density: [0.3, 0.4], rests: [0.35, 0.5], leap: [0.15, 0.3], phrase: [4], repeat: [0.5, 0.75]}, lead: ['clean', 'delay', 'pop']},
+  {id: 'tide', name: 'Slow tide', adv: [0.2, 0.5], piano: 'organ', amt: [0.3, 0.6], lh: true, bass: ['pedal'], bd: [0.2, 0.3], mel: {style: ['theme', 'sparse'], density: [0.3, 0.45], rests: [0.25, 0.4], leap: [0.2, 0.4], phrase: [4]}, lead: ['ballad', 'clean', 'trem']},
+  {id: 'after', name: 'After hours', adv: [0.35, 0.6], size: 4, pat: ['deepstab', 'offbeat', 'garagestab', 'gate34', 'gate68', 'gate128', 'stabs'], gate: 0.6, bass: ['deephouse'], bd: [0.4, 0.65], mel: {style: ['soul', 'hook'], density: [0.3, 0.45], rests: [0.35, 0.5], leap: [0.15, 0.3], repeat: [0.6, 0.85], scale: ['pent']}, lead: ['funk', 'soul', 'delay']},
+  {id: 'warehouse', name: 'Warehouse', adv: [0.2, 0.5], pat: ['technostab', 'gate34', 'gate68', 'gate128', 'stabs'], gate: 0.5, bass: ['techno'], bd: [0.45, 0.75], arp: {pattern: ['up', 'broken', 'converge'], rate: ['1/16'], octaves: [1], gate: [0.35, 0.55]}, lead: ['delay', 'clean']},
+  {id: 'sunrise', name: 'Sunrise set', adv: [0.1, 0.3], size: 3, pat: ['trancegate', 'tranceoff', 'bars', 'gate34', 'gate68', 'gate128', 'eighths'], gate: 0.7, bass: ['trance'], bd: [0.45, 0.7], mel: {style: ['synth', 'theme'], density: [0.4, 0.6], rests: [0.1, 0.3], leap: [0.25, 0.45], phrase: [2, 4], repeat: [0.6, 0.85]}, lead: ['delay', 'pop', 'clean']},
+  {id: 'orbit', name: 'Liquid orbit', adv: [0.3, 0.55], size: 4, pat: ['liquid', 'bars', 'waltzbar', 'six8dot', 'dot128', 'pulse'], bass: ['dnb'], bd: [0.35, 0.65], mel: {style: ['soul', 'hook', 'theme'], density: [0.3, 0.45], rests: [0.3, 0.45], leap: [0.2, 0.4], phrase: [2, 4]}, lead: ['clean', 'delay', 'soul']},
+  {id: 'twostep', name: 'Two-step', adv: [0.3, 0.55], size: 4, pat: ['garagestab', 'deepstab', 'gate34', 'gate68', 'gate128', 'stabs'], gate: 0.6, swing: [0.25, 0.45], bass: ['garage2'], bd: [0.4, 0.65], mel: {style: ['soul', 'hook'], density: [0.35, 0.5], rests: [0.3, 0.45], leap: [0.15, 0.3], scale: ['pent', '']}, lead: ['soul', 'funk']},
+  {id: 'midnight', name: 'Midnight 808', adv: [0.1, 0.35], size: 3, pat: ['trappad', 'trapbell', 'bars', 'waltzbar', 'six8dot', 'dot128', 'pulse'], bass: ['sub808'], bd: [0.3, 0.6], mel: {style: ['hook', 'synth'], density: [0.3, 0.5], rests: [0.3, 0.45], leap: [0.15, 0.35], repeat: [0.65, 0.9], scale: ['pent', '']}, lead: ['clean', 'soul', 'delay']},
+  {id: 'crate', name: 'Crate digger', adv: [0.35, 0.6], size: 4, pat: ['boombapchop', 'lofichop', 'jazzwaltz', 'six8lilt', 'shuffle128', 'longshort'], swing: [0.3, 0.55], bass: ['boombap'], bd: [0.35, 0.6], mel: {style: ['soul', 'jazz', 'call'], density: [0.3, 0.45], rests: [0.35, 0.5], leap: [0.2, 0.35], scale: ['pent']}, lead: ['soul', 'jazz', 'funk']},
   // with 🎸 Guitar on: these instead. side: how the chords beside it play, a piano style or '' = long held chords (they leave the riff room)
-  {id: 'highway', name: 'Highway rock', adv: [0.1, 0.3], size: 3, gtr: ['rock8', 'verse'], side: ['', 'ballad'], amt: [0.4, 0.85], bass: ['rock8'], bd: [0.45, 0.65], mel: {style: ['hook', 'call'], density: [0.4, 0.6], rests: [0.25, 0.4], leap: [0.2, 0.4], scale: ['pent']}},
-  {id: 'garage', name: 'Garage punk', adv: [0, 0.2], size: 3, gtr: ['punk', 'open8'], side: [''], amt: [0.4, 0.85], bass: ['rock8'], bd: [0.45, 0.65], mel: {style: ['hook', 'straight'], density: [0.4, 0.55], rests: [0.2, 0.35], leap: [0.15, 0.3], repeat: [0.6, 0.85], scale: ['pent', '']}},
-  {id: 'anthem', name: 'Arena anthem', adv: [0.1, 0.35], size: 3, gtr: ['arena', 'stabs'], side: ['cinema', 'organ', ''], amt: [0.4, 0.85], bass: ['root', 'pedal'], bd: [0.45, 0.65], mel: {style: ['theme', 'hook'], density: [0.3, 0.45], rests: [0.2, 0.35], leap: [0.35, 0.55], phrase: [4]}},
-  {id: 'irongallop', name: 'Iron gallop', adv: [0.15, 0.4], gtr: ['gallop', 'rgallop'], side: ['', 'cinema'], amt: [0.4, 0.85], bass: ['rock8'], bd: [0.45, 0.65], follow: true, mel: {style: ['busy'], density: [0.5, 0.7], rests: [0.2, 0.35], leap: [0.25, 0.45], scale: ['pent', '']}},
-  {id: 'heavy', name: 'Heavy chug', adv: [0.15, 0.4], gtr: ['chug8', 'chug16', 'synco', 'trip', 'build'], side: ['', 'cinema', 'organ'], amt: [0.4, 0.85], bass: ['rock8'], bd: [0.45, 0.65], follow: true, mel: {style: ['sparse'], density: [0.3, 0.45], rests: [0.35, 0.5], leap: [0.2, 0.35]}},
-  {id: 'drop', name: 'Breakdown', adv: [0.1, 0.35], gtr: ['break'], side: ['cinema', ''], amt: [0.4, 0.85], bass: ['root'], bd: [0.45, 0.65], follow: true, mel: {style: ['sparse'], density: [0.25, 0.4], rests: [0.4, 0.55], leap: [0.2, 0.4]}},
-  {id: 'frost', name: 'Frost tremolo', adv: [0.2, 0.45], gtr: ['trem', 'tremline'], side: ['', 'cinema', 'gothic'], amt: [0.4, 0.85], bass: ['pedal'], bd: [0.45, 0.65], mel: {style: ['theme', 'sparse'], density: [0.3, 0.4], rests: [0.2, 0.35], leap: [0.25, 0.4], phrase: [4]}},
-  {id: 'porch', name: 'Porch strum', adv: [0, 0.2], size: 3, gtr: ['strum', 'ballad'], side: ['ballad', 'alberti', ''], amt: [0.4, 0.85], bass: ['root5'], bd: [0.45, 0.65], mel: {style: ['folk', 'straight'], density: [0.4, 0.55], rests: [0.15, 0.3], leap: [0.15, 0.3], scale: ['pent']}},
-  {id: 'mixtape', name: 'Indie mixtape', adv: [0.1, 0.35], size: 3, gtr: ['indie8', 'indieoct', 'popmute'], side: ['', 'ballad'], amt: [0.4, 0.85], bass: ['rock8', 'root'], bd: [0.45, 0.65], mel: {style: ['hook', 'syncopated'], density: [0.4, 0.55], rests: [0.2, 0.35], leap: [0.2, 0.35], repeat: [0.6, 0.85], scale: ['pent', '']}},
-  {id: 'juke', name: 'Juke joint', adv: [0.1, 0.3], size: 3, gtr: ['shuffle', 'slowblues'], swing: [0.8, 0.8], side: ['boogie', ''], amt: [0.4, 0.85], bass: ['walk', 'root'], bd: [0.45, 0.65], mel: {style: ['call', 'straight'], density: [0.4, 0.55], rests: [0.25, 0.45], leap: [0.2, 0.35], scale: ['blues']}},
-  {id: 'dustroad', name: 'Dust road', adv: [0, 0.2], size: 3, gtr: ['country', 'country6'], side: [''], amt: [0.4, 0.85], bass: ['root5'], bd: [0.45, 0.65], mel: {style: ['folk', 'call'], density: [0.4, 0.55], rests: [0.15, 0.3], leap: [0.15, 0.3], scale: ['pent']}},
-  {id: 'scratch', name: 'Scratch funk', adv: [0.25, 0.5], gtr: ['funk16', 'funkline'], side: ['neosoul', 'lofi', ''], amt: [0.4, 0.85], bass: ['funk'], bd: [0.45, 0.65], mel: {style: ['call', 'busy'], density: [0.35, 0.5], rests: [0.35, 0.5], leap: [0.2, 0.4], scale: ['pent', 'blues']}},
-  {id: 'sunday', name: 'Sunday soul', adv: [0.2, 0.45], gtr: ['soul', 'soul3'], side: ['neosoul', ''], amt: [0.4, 0.85], bass: ['groove', 'root5'], bd: [0.45, 0.65], mel: {style: ['soul', 'call'], density: [0.3, 0.5], rests: [0.3, 0.45], leap: [0.2, 0.4], scale: ['pent', '']}},
-  {id: 'dawn', name: 'Long dawn', adv: [0.1, 0.35], gtr: ['postrock'], side: ['cinema', 'ballad'], amt: [0.4, 0.85], bass: ['pedal', 'root'], bd: [0.45, 0.65], mel: {style: ['theme', 'sparse'], density: [0.25, 0.4], rests: [0.3, 0.45], leap: [0.2, 0.4], phrase: [4]}},
-  {id: 'island', name: 'Island skank', adv: [0.05, 0.3], size: 3, gtr: ['skank'], side: ['reggae'], amt: [0.4, 0.85], bass: ['reggae'], bd: [0.45, 0.65], mel: {style: ['call', 'sparse'], density: [0.3, 0.45], rests: [0.35, 0.5], leap: [0.15, 0.3], scale: ['pent']}},
+  {id: 'highway', name: 'Highway rock', adv: [0.1, 0.3], size: 3, gtr: ['rock8', 'verse'], side: ['', 'ballad'], amt: [0.4, 0.85], bass: ['rock8'], bd: [0.45, 0.65], mel: {style: ['hook', 'call'], density: [0.4, 0.6], rests: [0.25, 0.4], leap: [0.2, 0.4], scale: ['pent']}, lead: ['rock', 'blues']},
+  {id: 'garage', name: 'Garage punk', adv: [0, 0.2], size: 3, gtr: ['punk', 'open8'], side: [''], amt: [0.4, 0.85], bass: ['rock8'], bd: [0.45, 0.65], mel: {style: ['hook', 'straight'], density: [0.4, 0.55], rests: [0.2, 0.35], leap: [0.15, 0.3], repeat: [0.6, 0.85], scale: ['pent', '']}, lead: ['rock', 'pop']},
+  {id: 'anthem', name: 'Arena anthem', adv: [0.1, 0.35], size: 3, gtr: ['arena', 'stabs'], side: ['cinema', 'organ', ''], amt: [0.4, 0.85], bass: ['root', 'pedal'], bd: [0.45, 0.65], mel: {style: ['theme', 'hook'], density: [0.3, 0.45], rests: [0.2, 0.35], leap: [0.35, 0.55], phrase: [4]}, lead: ['ballad', 'rock', 'twin']},
+  {id: 'irongallop', name: 'Iron gallop', adv: [0.15, 0.4], gtr: ['gallop', 'rgallop'], side: ['', 'cinema'], amt: [0.4, 0.85], bass: ['rock8'], bd: [0.45, 0.65], follow: true, mel: {style: ['busy'], density: [0.5, 0.7], rests: [0.2, 0.35], leap: [0.25, 0.45], scale: ['pent', '']}, lead: ['twin', 'shred', 'neo']},
+  {id: 'heavy', name: 'Heavy chug', adv: [0.15, 0.4], gtr: ['chug8', 'chug16', 'synco', 'trip', 'build'], side: ['', 'cinema', 'organ'], amt: [0.4, 0.85], bass: ['rock8'], bd: [0.45, 0.65], follow: true, mel: {style: ['sparse'], density: [0.3, 0.45], rests: [0.35, 0.5], leap: [0.2, 0.35]}, lead: ['shred', 'twin', 'tap']},
+  {id: 'drop', name: 'Breakdown', adv: [0.1, 0.35], gtr: ['break'], side: ['cinema', ''], amt: [0.4, 0.85], bass: ['root'], bd: [0.45, 0.65], follow: true, mel: {style: ['sparse'], density: [0.25, 0.4], rests: [0.4, 0.55], leap: [0.2, 0.4]}, lead: ['trem', 'shred']},
+  {id: 'frost', name: 'Frost tremolo', adv: [0.2, 0.45], gtr: ['trem', 'tremline'], side: ['', 'cinema', 'gothic'], amt: [0.4, 0.85], bass: ['pedal'], bd: [0.45, 0.65], mel: {style: ['theme', 'sparse'], density: [0.3, 0.4], rests: [0.2, 0.35], leap: [0.25, 0.4], phrase: [4]}, lead: ['trem', 'twin']},
+  {id: 'porch', name: 'Porch strum', adv: [0, 0.2], size: 3, gtr: ['strum', 'ballad'], side: ['ballad', 'alberti', ''], amt: [0.4, 0.85], bass: ['root5'], bd: [0.45, 0.65], mel: {style: ['folk', 'straight'], density: [0.4, 0.55], rests: [0.15, 0.3], leap: [0.15, 0.3], scale: ['pent']}, lead: ['country', 'pop', 'ballad']},
+  {id: 'mixtape', name: 'Indie mixtape', adv: [0.1, 0.35], size: 3, gtr: ['indie8', 'indieoct', 'popmute'], side: ['', 'ballad'], amt: [0.4, 0.85], bass: ['rock8', 'root'], bd: [0.45, 0.65], mel: {style: ['hook', 'syncopated'], density: [0.4, 0.55], rests: [0.2, 0.35], leap: [0.2, 0.35], repeat: [0.6, 0.85], scale: ['pent', '']}, lead: ['pop', 'clean', 'delay']},
+  {id: 'juke', name: 'Juke joint', adv: [0.1, 0.3], size: 3, gtr: ['shuffle', 'slowblues'], swing: [0.8, 0.8], side: ['boogie', ''], amt: [0.4, 0.85], bass: ['walk', 'root'], bd: [0.45, 0.65], mel: {style: ['call', 'straight'], density: [0.4, 0.55], rests: [0.25, 0.45], leap: [0.2, 0.35], scale: ['blues']}, lead: ['blues']},
+  {id: 'dustroad', name: 'Dust road', adv: [0, 0.2], size: 3, gtr: ['country', 'country6'], side: [''], amt: [0.4, 0.85], bass: ['root5'], bd: [0.45, 0.65], mel: {style: ['folk', 'call'], density: [0.4, 0.55], rests: [0.15, 0.3], leap: [0.15, 0.3], scale: ['pent']}, lead: ['country']},
+  {id: 'scratch', name: 'Scratch funk', adv: [0.25, 0.5], gtr: ['funk16', 'funkline'], side: ['neosoul', 'lofi', ''], amt: [0.4, 0.85], bass: ['funk'], bd: [0.45, 0.65], mel: {style: ['call', 'busy'], density: [0.35, 0.5], rests: [0.35, 0.5], leap: [0.2, 0.4], scale: ['pent', 'blues']}, lead: ['funk', 'soul']},
+  {id: 'sunday', name: 'Sunday soul', adv: [0.2, 0.45], gtr: ['soul', 'soul3'], side: ['neosoul', ''], amt: [0.4, 0.85], bass: ['groove', 'root5'], bd: [0.45, 0.65], mel: {style: ['soul', 'call'], density: [0.3, 0.5], rests: [0.3, 0.45], leap: [0.2, 0.4], scale: ['pent', '']}, lead: ['soul', 'blues']},
+  {id: 'dawn', name: 'Long dawn', adv: [0.1, 0.35], gtr: ['postrock'], side: ['cinema', 'ballad'], amt: [0.4, 0.85], bass: ['pedal', 'root'], bd: [0.45, 0.65], mel: {style: ['theme', 'sparse'], density: [0.25, 0.4], rests: [0.3, 0.45], leap: [0.2, 0.4], phrase: [4]}, lead: ['trem', 'clean', 'delay']},
+  {id: 'island', name: 'Island skank', adv: [0.05, 0.3], size: 3, gtr: ['skank'], side: ['reggae'], amt: [0.4, 0.85], bass: ['reggae'], bd: [0.45, 0.65], mel: {style: ['call', 'sparse'], density: [0.3, 0.45], rests: [0.35, 0.5], leap: [0.15, 0.3], scale: ['pent']}, lead: ['clean', 'soul']},
 ];
-// the dice shown: with 🎸 Guitar on it has its own, and Feel is how the chords beside it play (none when they are off)
-const ideaParts = () => IDEA_PARTS.filter(([k]) => k === 'gtr' ? !!GUITAR() : k !== 'feel' || chordsToo());
+// the dice shown: with 🎸 Guitar on it has its own (and there is one for a lead: ✦ Idea rolls a lead that plays, its own dice also brings one in), and Feel is how the chords beside it play (none when they are off)
+const ideaParts = () => IDEA_PARTS.filter(([k]) => k === 'gtr' ? !!GUITAR() : k === 'lead' ? !!GUITAR() || leadOn('lead') : k !== 'feel' || chordsToo());
 const ideaOf = id => IDEAS.find(x => x.id === id);
 const IDEA = () => { const o = S.idea && typeof S.idea === 'object' && !Array.isArray(S.idea) ? S.idea : {}, l = o.lock && typeof o.lock === 'object' ? o.lock : {}; return {lock: Object.fromEntries(IDEA_PARTS.map(([k]) => [k, (k === 'gtr' && l.gtr === undefined ? l.feel : l[k]) === true])), r: ideaOf(o.r) ? o.r : null, at: Number.isFinite(o.at) ? o.at : 0}; };
 const anyOf = a => a[Math.floor(Math.random() * a.length)], between = a => +(a[0] + Math.random() * (a[1] - a[0])).toFixed(2);
@@ -3299,7 +3525,7 @@ function ideaFeel(x, lh) {   // lh: a locked bass is the piano's left hand, so i
 const ideaGroove = x => { S.R.push = 0; S.R.swing = x.swing ? between(x.swing) : 0; S.R.lockGroove = true; };   // one swing for chords, guitar, bass and melody / arp
 function ideaGuitar(x) {
   const R = S.R;
-  R.guitar = Object.assign({}, RH.GUITAR_DEFAULTS, {gate: RH.R_DEFAULTS.gate, strum: 0, accent: R.guitar && R.guitar.accent != null ? R.guitar.accent : R.accent, style: anyOf(x.gtr), amt: between(x.amt), seed: 1 + Math.floor(Math.random() * 999999)}, R.guitar && (R.guitar.riff || R.guitar.riffs) ? {src: 'style', riff: R.guitar.riff, riffs: R.guitar.riffs} : null, R.guitar && R.guitar.locks ? {locks: R.guitar.locks} : null, R.guitar && R.guitar.play === false ? {play: false} : null, R.guitar && R.guitar.harm ? {harm: R.guitar.harm, hseed: R.guitar.hseed} : null);   // (a guitar that was switched off with the old Chords button stays silent)
+  R.guitar = Object.assign({}, RH.GUITAR_DEFAULTS, {gate: RH.R_DEFAULTS.gate, strum: 0, accent: R.guitar && R.guitar.accent != null ? R.guitar.accent : R.accent, style: anyOf(x.gtr), amt: between(x.amt), seed: 1 + Math.floor(Math.random() * 999999)}, R.guitar && (R.guitar.riff || R.guitar.riffs) ? {src: 'style', riff: R.guitar.riff, riffs: R.guitar.riffs} : null, R.guitar && R.guitar.locks ? {locks: R.guitar.locks} : null, R.guitar && R.guitar.play === false ? {play: false} : null, R.guitar && R.guitar.harm ? {harm: R.guitar.harm === 'own' ? RH.gHarmIs(R.guitar.hpl) && R.guitar.hpl !== 'own' ? R.guitar.hpl : 'auto' : R.guitar.harm, hseed: R.guitar.hseed} : null, ...['riff2', 'riffs2', 'hwas'].map(k => (R.guitar && R.guitar[k] ? {[k]: R.guitar[k]} : null)));   // (a guitar that was switched off with the old Chords button stays silent)
 }
 function ideaBass(x, line) {   // line: a real bass line, even where the piano's left hand would do
   const P = PIANO(); line = line || S.R.bass === 'gen' && bPlayer();   // (a bass guitar player stays)
@@ -3311,6 +3537,23 @@ function ideaBass(x, line) {   // line: a real bass line, even where the piano's
   if (bPlayer()) { B.density = between(x.bd); return; }
   if (!gridOn('bass')) { B.style = anyOf(x.bass); B.density = between(x.bd); B.follow = !!x.follow; }   // your own grid keeps its rhythm
 }
+/* the lead guitar: a style of the recipe. Its role is mostly auto (it answers a melody, and plays throughout without one), so it still fits when the melody is switched on or off later; only fills are for beside a melody.
+   A second lead goes along: in harmony by itself, else with a style of the recipe too */
+const LEAD_LIKE = {synco2: 'heavy', break2: 'drop', four: 'jazz', pickdark: 'crypt', pickintro: 'drift', pickflow: 'drift', pickfolk: 'camp', pickmute: 'mixtape', pickfifth: 'dawn'};   // guitar styles that no idea rolls: whose leads suit them
+// the lead's own dice: the players of what is playing, by the guitar's style, else by the idea it came from
+const leadRecipe = r => { const g = GUITAR(), o = ideaOf(r), fit = q => !!q && !!q.gtr && q.gtr.includes(g.style); return g ? (fit(o) ? o : IDEAS.find(fit) || ideaOf(LEAD_LIKE[g.style])) : o && !o.gtr ? o : null; };
+function ideaLead(x) {
+  const roll = (k, st) => { const K = ML.leadKind(st), L = S.R[k]; S.R[k] = Object.assign({tech: 'some'}, L && typeof L === 'object' ? L : {}, {on: true, play: true, style: st, seed: 1 + Math.floor(Math.random() * 999999), busy: Math.max(0.05, Math.min(1, +(K.set.density + between([-0.15, 0.2])).toFixed(2))), scale: undefined, mine: undefined, pstyle: undefined, feel: x.mel && x.mel.feel === 'triplet' || (S.R.swing || 0) >= 0.7 && !K.line && !K.straight ? 'triplet' : 'straight'}, ...LEAD_OLD.map(q => ({[q]: undefined}))); };
+  const st = () => 'lg:' + anyOf(x.lead), two = leadOn('lead2') && !leadMine(LEAD('lead2')) ? leadRole(LEAD('lead2')) : null;
+  roll('lead', st()); S.R.lead.role = !leadHears() || Math.random() < 0.7 ? 'auto' : 'fill'; if (two && two !== 'harm') roll('lead2', st());
+}
+// a melody that hardly pauses leaves a lead almost nothing to say: other lines and fills are tried first, then the lead takes the tune (free: the melody was rolled too), or keeps the fullest of them; it never plays over the melody
+function ideaHeard(free) {
+  const n = () => ((buildEvents().lead || {notes: []}).notes.length), L0 = S.R.lead; let best = L0, most = n();
+  for (let i = 0; i < 7 && most < 3; i++) { S.R.lead = Object.assign({}, L0, {seed: 1 + Math.floor(Math.random() * 999999), role: i < 4 || !leadHears() ? L0.role : 'fill'}); const k = n(); if (k > most) { most = k; best = S.R.lead; } }
+  S.R.lead = best;
+  if (most < 3 && (free || !leadHears())) { if (free) S.M.playMel = false; S.R.lead = Object.assign({}, best, {role: 'auto'}); }
+}
 function ideaMel(x) {
   const M = S.M, set = (o, d) => { for (const k in d) o[k] = !Array.isArray(d[k]) ? d[k] : typeof d[k][0] === 'number' && !['phrase', 'pickup', 'octaves'].includes(k) ? between(d[k]) : anyOf(d[k]); };
   M.seed = 1 + Math.floor(Math.random() * 999999999); M.playMel = true; M.touched = true;
@@ -3321,28 +3564,38 @@ function ideaMel(x) {
   set(M.mel, {leap: x.mel.leap, repeat: x.mel.repeat || [0.4, 0.65], contour: ['arch', 'wave', 'valley', 'free'], scale: x.mel.scale || ['']});
 }
 // locked bars keep their rhythm; when the chords under them changed, their notes move onto the new ones
-function ideaRefit() { [BG0(), S.M.mel].forEach(T => { if (T && T.locks) Object.keys(T.locks).forEach(b => { if (+b < melBars() && lockStale(+b, T)) refitBar(+b, T === S.M.mel ? undefined : T); }); }); }
+function ideaRefit() { [BG0(), S.M.mel].concat(LEAD_KEYS.map(k => LEAD(k))).forEach(T => { if (T && T.locks) Object.keys(T.locks).forEach(b => { if (+b < melBars() && lockStale(+b, T)) refitBar(+b, T === S.M.mel ? undefined : T); }); }); }
 const BG0 = () => S.R.bassGen && typeof S.R.bassGen === 'object' ? S.R.bassGen : null;
 // only: roll just this part (whatever its lock)
 function rollIdea(only) {
-  const I = IDEA(), shown = ideaParts(), on = k => shown.some(p => p[0] === k) && (only ? k === only : !I.lock[k]);
+  const I = IDEA(), shown = ideaParts(), on = k => shown.some(p => p[0] === k) && (only ? k === only : !I.lock[k] && (k !== 'lead' || leadOn('lead') && !ldMine('lead')));   // (a line you painted stays, as a painted bass riff does; its own dice brings the player back)
   if (!shown.some(([k]) => on(k))) return setStatus('Every part is locked: unlock one to get a new idea', true);
   const gtr = !!GUITAR();   // Guitar on: guitar ideas, otherwise the others
   const lhBass = !gtr && I.lock.bass && on('feel') && !!PIANO() && S.R.bass === 'with' && !S.bass;   // a locked bass that the piano's left hand plays: the new feel is a piano too
-  const x = anyOf(IDEAS.filter(q => q.id !== I.r && !!q.gtr === gtr && (!lhBass || q.piano) && (only !== 'mel' || S.M.mode !== 'arp' || gtr || q.arp || Math.random() < 0.5))), snap = snapshot(true), start = !rolls.length && S.prog.length ? secSnapshot() : null;
+  // a lead that stays as it is goes on with what it does: beside a melody it answers there is a melody again, and where it carries the tune none comes in
+  const ld = LEAD('lead'), stays = !only && leadOn('lead') && !on('lead') && (ldMine('lead') || ld.role !== 'all' && leadRole(ld) !== 'fill'), heard = leadHears(), arp = S.M.playMel && !heard, hadLead = LEADS('lead');
+  const pick = anyOf(IDEAS.filter(q => q.id !== I.r && !(stays && heard && q.arp && on('mel')) && !!q.gtr === gtr && (!lhBass || q.piano) && (only !== 'mel' || S.M.mode !== 'arp' || gtr || q.arp || Math.random() < 0.5)));
+  const x = only === 'lead' && leadRecipe(I.r) || pick, snap = snapshot(true), start = !rolls.length && S.prog.length ? secSnapshot() : null;
   if (on('chords') || !S.prog.length) { if (generate({adv: between(x.adv), size: x.size, idea: true}) === false) return; }
   const gSw = () => { const P = GUITAR(); return P && (RH.GUITAR_STYLES.find(q => q.id === P.style) || {}).swing || 0; }, wasSw = gSw(); if (on('gtr')) { if (!chordsToo() && !I.lock.feel) ideaGroove(x); ideaGuitar(x); }
   if (on('feel')) { ideaFeel(x, gtr && I.lock.bass && !!PIANO() && S.R.bass === 'with'); if (only && !PIANO() && !GUITAR() && S.R.bass === 'with' && !S.bass && !I.lock.bass) ideaBass(x, true); }   // from two hands back to block chords: the bass went with the left hand
   { const b = gSw(); if (b && !S.R.swing && RH.meterOf(METER()).beat === 1) S.R.swing = b; else if (wasSw && !b && S.R.swing === wasSw && !on('feel')) S.R.swing = 0; }   // a guitar shuffle always swings, whichever dice was rolled, and takes its swing away again
   if (on('bass')) ideaBass(x, only === 'bass');
-  if (on('mel')) ideaMel(x);
+  if (on('mel') && !(stays && arp && !x.arp)) ideaMel(x);   // (an arp under a lead that stays: it stays too)
+  // the lead may take the tune, but not from a melody with a rhythm or bars of your own
+  const free = !only && on('mel') && !x.arp && !gridOn('mel') && !Object.keys(S.M.mel.locks || {}).some(b => +b < melBars());
+  if (on('lead')) { if (free && Math.random() < 0.4) S.M.playMel = false; ideaLead(x); } else if (stays && !heard && !arp && on('mel') && !x.arp) S.M.playMel = false;
   ideaRefit();
+  if (on('lead')) ideaHeard(free);
   undoStack.push(snap); if (undoStack.length > 120) undoStack.shift(); redoStack = [];
   if (start) addRoll('Before', start);
-  S.idea = {lock: I.lock, r: x.id, at: Date.now()};
+  S.idea = {lock: I.lock, r: only === 'lead' ? I.r : x.id, at: Date.now()};
   const part = only && IDEA_PARTS.find(p => p[0] === only)[1];
-  S.sel = -1; F = null; addRoll(only ? part + ': ' + x.name : x.name); ideaSeen = S.idea.at;
-  changed(); setStatus(only ? 'New ' + part.toLowerCase() + ' · ' + x.name : '✦ ' + x.name + (shown.some(([k]) => I.lock[k]) ? ' (locked parts kept)' : '') + (on('gtr') && Object.keys(gLocks()).some(b => +b < melBars()) && rfHere() ? ' (locked guitar bars kept)' : '') + (isPlaying ? '' : ' · press ▶'));
+  const player = on('lead') ? ML.leadKind(LEAD('lead').style).name : '';
+  S.sel = -1; F = null; addRoll(only ? part + ': ' + (player || x.name) : x.name); ideaSeen = S.idea.at;
+  changed(); if (on('lead') && !hadLead) { checkParts(); render(); }
+  const lead = on('lead') ? ' · ' + player + {all: leadHears() || S.M.playMel ? '' : ' plays the tune', answer: ' answers', fill: ' fills'}[leadRole(LEAD('lead'))] : '';
+  setStatus(only ? 'New ' + part.toLowerCase() + (only === 'lead' ? lead + (hadLead ? '' : leadWhere()) : ' · ' + x.name) : '✦ ' + x.name + lead + (shown.some(([k]) => I.lock[k]) ? ' (locked parts kept)' : '') + (on('gtr') && Object.keys(gLocks()).some(b => +b < melBars()) && rfHere() ? ' (locked guitar bars kept)' : '') + (isPlaying ? '' : ' · press ▶'));
 }
 /* the last eight ideas (this session only): click one to bring it back */
 let rolls = [], rollNo = 0, ideaSeen = 0;
@@ -3351,9 +3604,9 @@ const rollSig = sec => JSON.stringify([sec.prog, sec.R, sec.M, sec.root, sec.sca
 function renderIdeaBar() {
   const I = IDEA(), now = rolls.length ? rollSig(secSnapshot()) : '', k = key();
   const parts = ideaParts().map(([id, l]) => { const L = I.lock[id], nm = id === 'mel' && S.M.mode === 'arp' ? 'Arp' : l;
-    return `<span class="ideapart${L ? ' locked' : ''}"><button data-act="ideapart" data-v="${id}" title="Roll only this part: ${nm.toLowerCase()}">🎲 ${nm}</button><button data-act="idealock" data-v="${id}" title="${L ? 'Unlock: ✦ Idea changes it again' : 'Lock: ✦ Idea leaves it as it is'}">${L ? '🔒' : '🔓'}</button></span>`; }).join('');
+    return `<span class="ideapart${L ? ' locked' : ''}"><button data-act="ideapart" data-v="${id}" title="${id === 'lead' && !leadOn('lead') ? 'Adds a lead guitar that suits the song, ' + (VST ? 'on MIDI channel 6' : 'on a track of its own') : 'Roll only this part: ' + nm.toLowerCase()}">🎲 ${nm}</button><button data-act="idealock" data-v="${id}" title="${L ? 'Unlock: ✦ Idea changes it again' : 'Lock: ✦ Idea leaves it as it is'}">${L ? '🔒' : '🔓'}</button></span>`; }).join('');
   const chips = rolls.map((r, i) => `<button data-act="roll" data-v="${i}" class="rollchip${rollSig(r.sec) === now ? ' on' : ''}" title="${esc(r.name + ' · ' + r.sec.prog.map(sl => E.chordName(sch(sl), k)).join(' '))}">${r.n || '⟲'}</button>`).join('');
-  return `<div class="ideabar"><button class="on" data-act="idea" title="Chords, feel,${GUITAR() ? ' guitar,' : ''} bass and melody that suit each other, in your key. Locked parts stay">✦ Idea</button>${parts}
+  return `<div class="ideabar"><button class="on" data-act="idea" title="Chords, feel,${GUITAR() ? ' guitar,' : ''}${leadOn('lead') ? ' lead,' : ''} bass and melody that suit each other, in your key. Locked parts stay">✦ Idea</button>${parts}
     ${rolls.length ? `<span class="sep"></span><span class="lbl" title="Your last ideas, until ${VST ? 'this window' : 'the device'} is closed. Keep the ones you like">Ideas</span>${chips}<button data-act="rollkeep" title="Copy what you hear now into a new section, and go on here">★ Keep as section</button>` : '<span class="ideahint">One click for a full loop in your key. Lock what you like, roll the rest.</span>'}</div>`;
 }
 
@@ -3361,11 +3614,11 @@ function renderIdeaBar() {
 const bpmNow = () => MAX ? (liveTempo || 120) : S.bpm;
 // Lock groove: the chords' swing by position (the "&" moves swing/6 beat, the "e" and "a" swing/12), straight-16th meters only
 const grooveShift = (t, sw) => { const f = t - Math.floor(t + 1e-9); return Math.abs(f - 0.5) < 1e-4 ? sw / 6 : (Math.abs(f - 0.25) < 1e-4 || Math.abs(f - 0.75) < 1e-4) ? sw / 12 : 0; };
-function swingLine(line, sw) {
+function swingLine(line, sw, six) {
   if (!(sw > 0) || RH.meterOf(METER()).beat !== 1) return line;
   const starts = line.map(e => e[0]);
   // a note only swings if it doesn't jump past the next note (32nd lines stay straight)
-  return line.map(e => { const d = grooveShift(e[0], sw); return d && !starts.some(t => t > e[0] + 1e-6 && t < e[0] + d + 0.06) ? [e[0] + d, Math.max(0.05, e[1] - d)].concat(e.slice(2)) : e; });
+  return line.map(e => { const d = six && starts.some(t => Math.abs(t - e[0] - 1 / 6) < 1e-3) ? 0 : grooveShift(e[0], sw); return d && !starts.some(t => t > e[0] + 1e-6 && t < e[0] + d + 0.06) ? [e[0] + d, Math.max(0.05, e[1] - d)].concat(e.slice(2)) : e; });
 }
 // anticipate chord changes like the chords do (after swing, so a swung change is found where the chords put it):
 // the note on the change (a ratchet moves as one) goes `push` earlier, notes in the gap give way, the note before is cut (or dropped if only a stub would remain)
@@ -3412,6 +3665,115 @@ const gAlone = (ev, e) => !!(ev.alone || ev.solo && ev.solo.has(e));
 // which of the two a bass line that follows plays along with: the guitar while there is one, or the chords if you chose them (bassGen.src 'chords')
 const bassWithChords = () => { const b = S.R.bassGen; return !!(b && b.kind !== 'player' && b.follow && b.src === 'chords' && GUITAR() && chordsToo()); };
 const withChords = (g, c) => { const gen = S.R.bass === 'gen' && !bassWithChords(); return g.filter(e => e[4] !== 2 || gen).concat(c.filter(e => e[4] !== 2 || !gen)).sort((a, b) => a[0] - b[0]); };
+/* ---- the lead guitars (S.R.lead and S.R.lead2 {on, play, style, seed, busy, feel, role, oct, scale, tech, locks, lockSig; LEAD_OLD: from older songs, where the melody's settings shaped it}): a part of its own, always on a track of its own. The styles: melody.js, LEAD_KINDS; how it is played: rhythm.js, leadPlay.
+   S.R.lead2 plays only beside the first: role 'harm' in harmony with it (with: '3', '5', '6', '8', '1' the same notes), 'turns' they take turns (turn: 1, 2 or 4 bars), 'answer' or 'fill' in its gaps.
+   ev.lead (ev.lead2) = {line, wline, wheel}: line for an output without a pitch wheel (slides), wline and wheel for one with it (bends and vibrato) */
+const LEAD_KEYS = ['lead', 'lead2'], LEAD_NAMES = {lead: 'Lead', lead2: 'Lead 2'}, LEAD_PART = {lead: 6, lead2: 7};   // the part's number in blockOf
+const leadSet = (R, k) => { const L = R && R[k || 'lead']; return L && typeof L === 'object' && !Array.isArray(L) && L.on && ML.leadKind(L.style) && (k !== 'lead2' || leadSet(R)) ? L : null; };
+const leadLoud = (R, k) => { const L = leadSet(R, k); return !!L && L.play !== false && (k !== 'lead2' || leadLoud(R)); }, LEAD = k => leadSet(S.R, k), leadOn = k => leadLoud(S.R, k);
+const leadHeard = k => (songMode() ? S.song.some(e => !!S.sections[e.s] && leadLoud(e.s === S.cur ? S.R : S.sections[e.s].R, k)) : leadOn(k)), leadPlays = () => LEAD_KEYS.some(leadHeard);   // a lead that is heard: it needs a track
+const LEADS = k => !!LEAD(k) || songMode() && S.song.some(e => S.sections[e.s] && e.s !== S.cur && !!leadSet(S.sections[e.s].R, k));   // here or in the song
+// the sound of the leads: the guitar's, or a plugin of their own (S.gtr.lead)
+const LP = () => { const g = S.gtr || myGtr(); return RH.G.plug(g && RH.G.PLUGS.some(x => x.id === g.lead) ? Object.assign({}, g, {plug: g.lead}) : g); };
+const WHEEL = () => (S.gtr || myGtr() || {}).wheel !== false;   // bends and vibrato travel as the pitch wheel. Off: S.gtr.wheel false
+// a lead's settings as the melody writer takes them. The groove is the guitars' (Swing and Push of the section), put on afterwards
+/* ---- what the others play, for a lead that listens (role: 'auto', 'all' it plays throughout, 'answer' in the gaps of the others, 'fill' at the ends of bars).
+   It answers the melody if one plays, else the guitar, else the chords. auto: it answers a melody, otherwise it plays throughout */
+const leadHears = () => S.M.playMel && S.M.mode !== 'arp', leadRole = L => (leadMine(L) ? (L === S.R.lead2 ? 'mine' : 'all') : L === S.R.lead2 ? (['turns', 'answer', 'fill'].includes(L.role) ? L.role : 'harm') : L.role === 'all' || L.role === 'answer' || L.role === 'fill' ? L.role : leadHears() ? 'answer' : 'all');
+// under a solo the guitars make room, where they are left to choose: the first plays no fills of its own, the second doubles it
+const soloOn = () => leadOn('lead') && leadRole(LEAD('lead')) === 'all' && LEAD_KEYS.some(k => leadOn(k) && (k === 'lead' || LEAD(k).role === 'turns') && (ML.leadKind(LEAD(k).style) || {}).solo), doubles = () => { const g = GUITAR(); return !!g && (g.harm === '1' || g.harm === 'auto' && soloOn()); };
+const roomR = () => { const g = GUITAR(); return g && soloOn() && (g.fill === 'auto' || g.harm === 'auto') ? {guitar: Object.assign({}, S.R.guitar, g.fill === 'auto' ? {fill: 'off'} : null, g.harm === 'auto' ? {harm: ''} : null)} : null; };
+// the same strokes by a second player: a few ms later or not, a little softer
+const doubled = l => { const h = t => Math.round(t * 48) * 7919 % 9; return l.map(e => { const d = h(e[0]) * bpmNow() / 60000; return [e[0] + d, Math.max(0.03, e[1] - d), e[2], Math.max(1, e[3] - 5 + h(e[0]) % 3)].concat(e.slice(4)); }); };
+/* the others as a lead hears them: wins the windows for answers and fills on the straight grid (null: throughout), acc the accents, ring what sounds long [start, end, pitch], top the usual highest ringing note of the guitar.
+   A melody leaves room where it is silent, or holds a note, for a beat or more (the longer gaps, if there are enough of them); guitar and chords where they stop for a beat. Without such gaps: every second bar, or its last half beside a melody */
+function bandHears(L, mel, riff, chords, total, as) {   // (as: in another role than its own)
+  const role = as || leadRole(L), B = BAR(), gt = gtrOn() ? chords.filter(e => RH.G.isTag(e[5])) : [], back = gt.length ? gt : S.M.playChords ? chords.filter(e => e[4] !== 2 && !RH.G.isTag(e[5])) : [];
+  const soft = e => RH.G.isTag(e[5]) && ['pm', 'pmc', 'dead'].includes(RH.G.untag(e[5]).art), ring = back.filter(e => e[1] >= 0.75 && !soft(e)).concat(mel ? mel.filter(e => e[1] >= 0.75) : []).map(e => [e[0], e[0] + e[1], e[2]]);
+  let acc = []; if (gt.length && riff) acc = riff.filter(h => h.acc).map(h => Math.round(h.t * 4) / 4); else { const at = {}; back.forEach(e => { const t = Math.round(e[0] * 4) / 4; at[t] = Math.max(at[t] || 0, e[3]); }); const max = Math.max(0, ...Object.values(at)); acc = Object.keys(at).filter(t => at[t] >= max - 6).map(Number); }
+  const tops = {}; gt.filter(e => e[1] >= 0.75 && !soft(e)).forEach(e => { const b = Math.floor(e[0] / B + 1e-6); tops[b] = Math.max(tops[b] || 0, e[2]); }); const tl = Object.values(tops).sort((a, b) => a - b), top = tl.length ? tl[tl.length >> 1] : null;
+  if (role !== 'answer' && role !== 'fill') return {wins: null, acc, ring, top};
+  const up = t => Math.ceil((t - 0.2) * 2) / 2, down = t => Math.floor((t + 0.2) * 2) / 2, gaps = [], src = (mel || back).slice().sort((a, b) => a[0] - b[0]); let z = 0, on = -1;
+  const gap = to => { let a = Math.max(0, up(z)); if (a < on + 0.1) a += 0.5; const b = Math.min(total, down(to)); if (b - a >= 1 - 1e-6) gaps.push({t: a, z: b}); };
+  src.forEach(e => { if (e[0] > z + 0.02) gap(e[0]); on = Math.max(on, e[0]); z = Math.max(z, e[0] + (mel ? Math.min(e[1], 1) : e[1])); }); gap(total);
+  const bars = Math.ceil(total / B - 1e-6), pulse = RH.meterOf(METER()).beat === 1.5 ? 1.5 : 1, half = pulse > 1 ? Math.max(1.5, B / 2) : Math.ceil(B / 2), busy = L.busy == null ? ML.leadKind(L.style).set.density : +L.busy, endOf = b => Math.min(total, (b + 1) * B); let wins;
+  if (role === 'answer') {   // (to a riff: after the first beat of every second bar, by turns to the end of that bar and into the next one)
+    const wide = gaps.filter(g => g.z - g.t >= (mel ? 1.5 : 2)); wins = (wide.length * 4 >= bars ? wide : mel ? gaps : []).slice();
+    if (!wins.length) for (let b = 1; b < bars; b += 2) wins.push({t: mel ? Math.max(b * B, endOf(b) - half) : b * B + (B > 2 ? pulse : 0), z: endOf(b), land: !mel && b % 4 === 1 && b < bars - 1});
+  } else { const n = busy >= 0.5 ? 2 : 4, ends = []; for (let b = Math.min(n, bars) - 1; b < bars; b += n) ends.push(b); if (ends[ends.length - 1] !== bars - 1 && bars > n) ends.push(bars - 1);
+    const at = ends.map(b => ({t: Math.max(b * B, endOf(b) - (pulse > 1 ? Math.min(3, half) : Math.min(2, half))), z: endOf(b), land: !mel}));
+    if (mel && gaps.length) { const own = gaps.filter(g => at.some(w => g.t < w.z - 0.4 && g.z > w.t + 0.4)); wins = own.length ? own : gaps.slice().sort((a, b) => b.z - b.t - a.z + a.t).slice(0, ends.length); }
+    else wins = at.concat(mel ? [] : gaps.filter(g => g.z - g.t >= 2 && !at.some(w => g.t < w.z + 1 && g.z > w.t)));
+    wins.sort((a, b) => a.t - b.t); }
+  wins = wins.filter(w => w.z - w.t > 0.9); if (!wins.length) wins.push({t: Math.max(0, total - half), z: total});
+  return {wins, acc, ring, top, part: mel && gaps.length ? mel : null};
+}
+const leadTrip = L => L.feel === 'triplet' && !(ML.leadKind(L.style) || {}).straight;
+const leadSwing = L => { const q = leadMine(L); return (q ? q.even : leadTrip(L) && METER() === '4/4') ? 0 : +S.R.swing || 0; };   // triplets are never swung
+function leadMel(L, H) {
+  const K = ML.leadKind(L.style), lift = H && H.top != null && L.oct == null && L.low == null && L.high == null ? Math.max(0, Math.min(K.mute ? 0 : K.ring || K.duo ? 3 : 7, H.top + 5 - K.set.low)) : 0, up = +L.oct || lift, of = (k, d) => (Number.isFinite(L[k]) ? L[k] : d), D = ML.MEL_DEFAULTS.mel, a = of('low', K.set.low), b = of('high', K.set.high), top = Math.min(Math.max(a, b) + up, RH.G.OPEN(LP().tuning)[5] + 21);
+  // (lift: by itself it keeps a fourth above what usually rings on the first guitar)
+  return Object.assign({}, D, K.set, ...LEAD_OLD.map(k => (typeof L[k] === typeof D[k] && (typeof L[k] !== 'number' || Number.isFinite(L[k])) ? {[k]: L[k]} : null)), {style: L.style, density: L.busy == null ? K.set.density : +L.busy, scale: L.scale == null ? K.set.scale : L.scale, feel: leadTrip(L) ? 'triplet' : 'straight', high: top, low: Math.min(Math.min(a, b) + up, top - (Number.isFinite(L.low) || Number.isFinite(L.high) ? 0 : 14)), locks: L.locks || null, lockSig: L.lockSig || null,
+    swing: 0, _raw: true, _bpm: bpmNow(), _sw: 2 * leadSwing(L), _tapMs: {odin3: 120, odinari: 62}[LP().id] || 70, _sweepMs: {odin3: 95, odinari: 80}[LP().id] || 80}, H && H.wins ? {_wins: H.wins} : null, H && H.own ? {_own: H.own, phrase: H.size} : null, H ? {_acc: H.acc} : null);   // (_bpm, _sw: how fast a solo may play)
+}
+// long notes a half tone from something that rings along (ring) move to the nearest note of the chord; ok(e, p): may this one move, may it be p
+function unrub(line, ring, slots, st, lo, hi, ok) {
+  line.forEach((e, i) => { if (e[1] < 0.9 || !ok(e)) return; let q = 0; while (q + 1 < st.length && st[q + 1] <= e[0] + 1e-6) q++; const on = ring.filter(x => Math.min(x[1], e[0] + e[1]) - Math.max(x[0], e[0]) >= 0.5).map(x => x[2]), rubs = p => on.some(x => [1, 11].includes(E.mod12(x - p))), cs = E.chordPcs(slots[q].ch);
+    if (!rubs(e[2])) return; const l = []; for (let p = Math.max(lo, e[2] - 5); p <= Math.min(hi, e[2] + 5); p++) if (p !== e[2] && cs.includes(E.mod12(p)) && !rubs(p) && ok(e, p) && !(line[i - 1] && line[i - 1][2] === p)) l.push(p); if (l.length) e[2] = l.reduce((a, p) => Math.abs(p - e[2]) < Math.abs(a - e[2]) ? p : a); });
+}
+// the straight line. A long note a half tone from something that rings along moves to the nearest note of the chord (a locked bar is left alone)
+const leadRaw = (L, seed, withLocks, H) => { const q = leadMine(L), m = leadMel(L, H), slots = SP(), st = ML.slotStarts(slots).starts; if (!withLocks) m.locks = null; let line = q ? ldEvents(L, q) : ML.melodyEvents(slots, progVoicings(), key(), m, seed, S.prog.map((_, i) => slotKey(i)), METER());
+  if (H && H.own) { const B = BAR(); line = line.filter(e => H.own(Math.floor(e[0] / B + 1e-6))); line.forEach(e => { let b = Math.floor(e[0] / B + 1e-6) + 1; while (b * B < e[0] + e[1] && H.own(b)) b++; if (!H.own(b)) e[1] = Math.max(0.06, Math.min(e[1], b * B - e[0] - 0.05)); }); }   // (only its own turns)
+  if (H && !q) unrub(line, H.ring, slots, st, Math.min(m.low, m.high), Math.max(m.low, m.high), e => !(m.locks && m.locks[Math.floor(e[0] / BAR() + 1e-6)]));
+  return line; };
+function leadEvents(L, slots, starts, total, H, more) {
+  if (!slots.length) return undefined; const m = leadMel(L, H), sw = leadSwing(L), push = +S.R.push || 0; const raw = H ? leadRaw(L, L.seed || 1, true, H) : []; raw.forEach((e, i) => { e[4] = undefined; e[6] = i; }); let line = swingLine(raw, sw, !!(ML.leadKind(L.style).solo || {}).figs || !!leadMine(L));   // (sextuplets are never swung)
+  if (push > 0) { const was = {}; line.forEach(e => { was[e[6]] = e[0]; }); line = pushLine(line, (ML.leadKind(L.style).solo || {}).figs || leadMine(L) ? starts.filter((c, i) => !i || !line.some(e => Math.abs(e[0] - c - 1 / 6) < 1e-3)) : starts, push, sw);   // (a figure in sextuplets that begins on the change stays whole there: its bar alone decides, so a locked one keeps it)
+    const ps = starts.slice(1).map(t => t - push), near = bpmNow() / 1000;
+    line = line.filter((e, i) => { const x = line[i + 1]; return !x || !(x[2] === e[2] && x[0] - e[0] < 0.36 || x[0] - e[0] < near) || leadMine(L) && was[x[6]] - x[0] < push / 2 || !ps.some(t => Math.abs(x[0] - t) < 0.12); }); }   // (a run into a pushed chord: the note before it goes if it is the same one, or a stub of 60 ms)
+  { const K = ML.leadKind(L.style), late = K.late ? Math.max(15, Math.min(30, K.late * 60000 / bpmNow())) * bpmNow() / 60000 : 0;   // (behind the beat: 15 to 30 ms at any tempo; and with Swing the notes of a running line still meet)
+    if (late) line.forEach(e => { const d = Math.min(late, e[1] / 3); if (e[0] > 1e-6) { e[0] += d; e[1] -= d; } });
+    if (K.line && sw > 0) line.forEach((e, i) => { const x = line[i + 1], gap = x ? x[0] - e[0] - e[1] : 9; if (gap > 0 && gap < 0.25) e[1] += gap; }); }
+  if (H && H.part) line = line.filter(e => { const x = H.part.find(p => p[0] > e[0] + 0.02 && p[0] < e[0] + e[1]); if (x) e[1] = x[0] - e[0] - 0.02; return e[1] >= 0.1; });   // (an answer ends when the melody comes in, wherever Swing and Push have put it)
+  if (more && more.length) { const t0 = more[0][0]; line = line.filter(e => e[0] < t0 - 0.05); line.forEach(e => { e[1] = Math.min(e[1], t0 - e[0]); }); line = line.concat(more); }
+  if (!line.length) return undefined;
+  const at = t => { let i = 0; while (i + 1 < starts.length && starts[i + 1] <= t + 1e-6) i++; return i; }, mt = RH.meterOf(METER()), plug = LP();
+  const K = ML.leadKind(L.style); return RH.leadPlay(line, {style: L.style, solo: !!K.solo, tap: !!K.tap, sweep: !!(K.solo && K.solo.figs && K.solo.figs.includes('sweep')), plain: !!K.plain, ring: !!K.ring, trem: !!K.trem, mute: !!K.mute, still: !!K.still, bends: !!K.bends, twang: !!K.twang, duo: K.duo || null, duoTo: H && H.from != null ? H.from - push - 0.06 : null, third: i => (E.chordIv(slots[i].ch).map(E.mod12).includes(4) ? E.mod12(slots[i].ch.root + 4) : -1), tremKey: !!(plug.keys && plug.keys.trem), tech: L.tech || 'some', bpm: bpmNow(), tuning: plug.tuning, plug: plug.id, bar: BAR(), beat: mt.odd ? 1 : mt.beat, phrase: m.phrase, total, slotAt: at, push, until: (i, t) => { let z = i + 1 < starts.length ? starts[i + 1] - push : total; if (H && H.own) { const B = BAR(); let b = Math.floor(t / B + 1e-6) + 1; while (b * B < z && H.own(b)) b++; z = Math.min(z, b * B); } if (H && H.wins) { const w = H.wins.find(w => t < w.z - 0.05); if (w) z = Math.min(z, w.z); } if (H && H.part) { const x = H.part.find(p => p[0] > t + 0.02); if (x) z = Math.min(z, x[0]); } return z; }, chord: i => E.chordPcs(slots[i].ch), root: i => E.mod12(slotKey(i).root),
+    scale: i => { const s = ML.melScale(slotKey(i), m); return s ? [...s.pcs] : E.scalePcs(leadKey(L, i, slots[i].ch)); }});
+}
+// the key as this lead plays it over a chord
+const leadKey = (L, i, ch) => { const k = slotKey(i); return (ML.leadKind(L.style) || {}).harm && !ML.melScale(k, leadMel(L)) && ML.leadHarm(k, new Set(E.chordPcs(ch))) ? Object.assign({}, k, {scale: E.SCALE_BY_ID.harmminor}) : k; };
+// the first lead's notes from the time from on, in harmony: next to it, all of them an octave lower where the neck ends. The other hand is a few ms behind and a little softer
+function leadHarmony(notes, L, slots, starts, total, from, ring) {
+  const by = ['5', '6', '8', '1'].includes(String(L.with)) ? +L.with : 3, open = RH.G.OPEN(LP().tuning), top = open[5] + 21, keyAt = i => leadKey(LEAD('lead') || L, i, slots[i].ch), at = t => { let i = 0; while (i + 1 < starts.length && starts[i + 1] <= t + (+S.R.push || 0) + 1e-6) i++; return i; };
+  // (a third that is hammered on is one note here)
+  notes = notes.filter(n => !(n.twang && !n.art)).map(n => { const q = n.twang && notes[notes.indexOf(n) - 1]; return q ? Object.assign({}, n, {t: q.t, d: n.t + n.d - q.t, art: null}) : n; });
+  const l = notes.filter(n => n.t >= from - 1e-6).map(n => { const i = at(n.t), late = (3 + Math.round(n.t * 48) * 7919 % 6) * bpmNow() / 60000; return [n.t + late, Math.max(0.03, Math.min(n.d, total - n.t - late)), n.p + (by === 1 ? 0 : by === 8 ? 12 : Math.max(3, RH.gUp(n.p, by, keyAt(i), slots[i].ch))), Math.max(1, n.v - 4), n]; }).filter(e => e[0] < total - 0.02);
+  // (two moving notes that would become one note twice: the one that is no chord note takes the plain step of the key)
+  if (by !== 1 && by !== 8) l.forEach((e, j) => { const q = l[j - 1]; if (!q || e[2] !== q[2] || e[4].p === q[4].p) return; for (const x of [q, e]) { const n = x[4], i = at(n.t), K = E.scalePcs(keyAt(i)); if (n.d > 0.6 || K.length !== 7 || !K.includes(E.mod12(n.p)) || E.chordPcs(slots[i].ch).includes(E.mod12(n.p))) continue; let p = n.p; for (let c = by - 1; c;) if (K.includes(E.mod12(++p))) c--; if (p !== x[2]) { x[2] = p; break; } } });
+  const hi = Math.max(...l.map(e => e[2])), sh = L.oct === -12 || hi > top ? (by === 8 ? -24 : -12) : L.oct === 12 && hi + 12 <= top ? 12 : 0; l.forEach(e => { e[2] += sh; while (e[2] < open[0]) e[2] += 12; });
+  if (by !== 1 && by !== 8) unrub(l, ring, slots, starts, open[0], top, (e, p) => p == null || E.mod12(p - e[4].p) > 2 && E.mod12(p - e[4].p) < 10);
+  return l;
+}
+/* who of the two leads plays when. Turns: the bars go by turns, the first lead begins, and the last turn is for both in harmony (from three turns on). A lead that answers or fills shares its windows in the same way */
+function leadsPlay(line, riff, chords, slots, starts, total) {
+  const ev = {lead: undefined, lead2: undefined}, hears = {}, A = LEAD('lead'), Z = LEAD('lead2'), B = BAR(); if (!A) return {ev, hears};
+  const H = hears.lead = bandHears(A, leadHears() && line.length ? line : null, riff, chords, total), mine = !!leadMine(Z), r = !Z ? null : !mine ? leadRole(Z) : Z.over ? 'mine' : ['turns', 'answer', 'fill'].includes(Z.role) ? Z.role : 'harm', push = +S.R.push || 0;   // (a line of the second lead's own changes nothing in what the first one plays: it keeps the turns it had, unless over says it plays throughout)
+   let H2 = null, from = Z && r === 'harm' ? 0 : null;
+  if (r === 'turns') {
+    const W = H.wins, bars = Math.ceil(total / B - 1e-6), size = Math.max(1, Math.min([1, 2, 4].includes(+Z.turn) ? +Z.turn : 2, bars >> 1)), n = W ? W.length : Math.ceil(bars / size), both = n > 2 ? n - 1 : -1, first = i => i % 2 === 0 || i === both, second = i => i % 2 === 1 && i !== both, turn = b => Math.floor(b / size);
+    if (n < 2) from = 0; else { from = both < 0 ? null : W ? W[both].t : both * size * B; H2 = Object.assign({}, H, W ? {wins: W.filter((_, i) => second(i))} : {own: b => second(turn(b)), size}); Object.assign(H, W ? {wins: W.filter((_, i) => first(i))} : {own: b => first(turn(b)), size}); }
+  }
+  if (from != null) H.from = from;
+  ev.lead = leadEvents(A, slots, starts, total, H); if (!Z) return {ev, hears};
+  const one = ev.lead ? ev.lead.notes : [];
+  if (r === 'answer' || r === 'fill') { // it leaves room for the melody too. Where the two together leave none, the leads share the windows of the first
+    const tune = leadHears() ? line : [], both = one.map(n => [n.t, n.d, n.p, n.v]).concat(tune).sort((a, b) => a[0] - b[0]); H2 = bandHears(Z, both.length ? both : null, riff, chords, total, r); H2.ring = H2.ring.concat(H.ring);
+    if (tune.length && !H2.part && H.wins && H.wins.length > 1) { const W = H.wins; H.wins = W.filter((_, i) => i % 2 === 0); H2 = Object.assign({}, H, {wins: W.filter((_, i) => i % 2 === 1)}); ev.lead = leadEvents(A, slots, starts, total, H); } }
+  if (mine) { hears.lead2 = bandHears(Z, null, riff, chords, total); ev.lead2 = leadEvents(Z, slots, starts, total, hears.lead2); return {ev, hears}; }   // its own line: throughout
+  hears.lead2 = H2; ev.lead2 = leadEvents(r === 'harm' ? A : Z, slots, starts, total, H2, from != null ? leadHarmony(one, Z, slots, starts, total, from ? from - push - 0.05 : 0, H.ring) : null); hears.both = from != null;   // (both: they end together)
+  return {ev, hears};
+}
 function buildEvents() {
   const v = progVoicings(), slots = SP();
   const {starts, total} = ML.slotStarts(slots);
@@ -3427,11 +3789,12 @@ function buildEvents() {
   // the piano's hands leave room for a melody that plays, and for a bass on its own track
   const gt = GUITAR(), both = !!gt && chordsToo(), pno = PIANO() ? {_mel: S.M.playMel && S.M.mode !== 'arp' ? line : null, _melLow: S.M.mel.low, _keepBass: bassSplit()} : null;
   const part = x => RH.rhythmEvents(slots, v, Object.assign({}, S.R, S.R.bassGen && typeof S.R.bassGen === 'object' ? {bassGen: bTuned(S.R.bassGen)} : null, {meter: METER(), _keys: slots.map((_, i) => slotKey(i)), _after: afterChord()}, x), bpmNow(), S.vel, S.M.seed);
-  const riff = gt ? [] : undefined;   // the guitar's strokes as data (gRiffData)
+  const room = gt ? roomR() : null, dbl = doubles(), riff = gt ? [] : undefined;   // the guitar's strokes as data (gRiffData)
   const gtr2 = [];   // the second guitar's notes. A list of their own everywhere: they never share a track with the first guitar
   const ends = [];   // the guitar's strokes in a Riff ending: the bass of the chords ends with them too
-  let chords = gt ? part({_gtr: gtrR(), _keepBass: bassSplit(), _riff: riff, _ends: ends, _gtr2: gtr2}) : part(pno);
+  let chords = gt ? part(Object.assign({_gtr: gtrR(), _keepBass: bassSplit(), _riff: riff, _ends: ends, _gtr2: gtr2}, room)) : part(pno);
   if (both) { const c = part(Object.assign({guitar: null}, pno)); chords = withChords(chords, ends.length ? c.filter(e => e[4] !== 2).concat(RH.gEndBass(c.filter(e => e[4] === 2), ends)) : c); }
+  if (dbl) gtr2.push(...doubled(chords.filter(e => RH.G.isTag(e[5]))));
   // when chords and an arp play together on the same pitches, each arp note-off would cut the held chord note:
   // the combined version moves the arp up by the octave that collides least (none if it is already clear)
   let lineWith = line;
@@ -3440,7 +3803,8 @@ function buildEvents() {
     const best = [0, 12, 24].map(sh => ({sh, n: hits(sh)})).reduce((a, b) => b.n < a.n ? b : a);
     if (best.sh) lineWith = line.map(e => [e[0], e[1], Math.min(127, e[2] + best.sh), e[3]]);
   }
-  return Object.assign({chords, line, lineWith, total, starts, alone: !!gt && !both || undefined, riff, gtr2: gtr2.length ? gtr2 : undefined}, splitGuitar(chords));
+  const leads = leadsPlay(line, riff, chords, slots, starts, total);
+  return Object.defineProperty(Object.assign({chords, line, lineWith, total, starts, alone: !!gt && !both || undefined, riff, gtr2: gtr2.length ? gtr2 : undefined}, leads.ev, splitGuitar(chords)), 'hears', {value: leads.hears});
 }
 // split outputs: chords play on this track; bass (pitch + 128) and arp/melody (pitch + 256) go to ChordWorks Part devices
 const SPLIT = () => VST || !!(S.out && S.out.split);
@@ -3451,14 +3815,14 @@ const bassSplit = () => SPLIT() && PARTS() !== 'line';
 const lineSplit = () => SPLIT() && PARTS() !== 'bass';
 // the guitar and the chords on two tracks (S.out.gtr, also without Split): 1 the guitar goes to a Part, 2 the chords do and the guitar stays on this track; 0 both here
 const GOUT = () => (VST || S.out && S.out.gtr === 'gtr' ? 1 : S.out && S.out.gtr === 'chords' ? 2 : 0);
-// where a note plays: 5 second guitar (always a track of its own), 1 arp / melody Part, 2 bass Part, 3 guitar Part, 4 chords Part, 0 this track. gtr: a note of the guitar (or picked on its shapes). What has no Part of its own stays with the chords
+// where a note plays: 7 second lead, 6 lead and 5 second guitar (always tracks of their own), 1 arp / melody Part, 2 bass Part, 3 guitar Part, 4 chords Part, 0 this track. gtr: a note of the guitar (or picked on its shapes). What has no Part of its own stays with the chords
 const partOf = (part, gtr) => (part === 2 && bassSplit() ? 2 : part === 1 && lineSplit() ? 1 : gtr ? (GOUT() === 1 ? 3 : 0) : GOUT() === 2 ? 4 : 0);
 // a clicked chord, a scale, a preview: with the chords; on this track while no Part plays them
 const heardAt = () => (GOUT() === 2 && !(partInfo && partCount(0) < 1) ? 4 : 0);
 /* Where a part's notes travel: pitch + 128 × block, block 0 is this track. The one table of it; bus n = 1 to 8.
-   The Max for Live devices (5247, the highest one) go by the same numbers */
-const BLOCKS = {bass: n => 2 * n - 1, line: n => 2 * n, gtr: n => 16 + n, chords: n => 24 + n, gtr2: n => 32 + n};
-const blockOf = part => part === 5 ? BLOCKS.gtr2(BUS()) : part === 3 ? BLOCKS.gtr(BUS()) : part === 4 ? BLOCKS.chords(BUS()) : part === 2 && bassSplit() ? BLOCKS.bass(BUS()) : part === 1 && lineSplit() ? BLOCKS.line(BUS()) : 0;
+   The Max for Live devices (6271, the highest one) go by the same numbers */
+const BLOCKS = {bass: n => 2 * n - 1, line: n => 2 * n, gtr: n => 16 + n, chords: n => 24 + n, gtr2: n => 32 + n, lead: n => 40 + n, lead2: n => 48 + n};
+const blockOf = part => part === 7 ? BLOCKS.lead2(BUS()) : part === 6 ? BLOCKS.lead(BUS()) : part === 5 ? BLOCKS.gtr2(BUS()) : part === 3 ? BLOCKS.gtr(BUS()) : part === 4 ? BLOCKS.chords(BUS()) : part === 2 && bassSplit() ? BLOCKS.bass(BUS()) : part === 1 && lineSplit() ? BLOCKS.line(BUS()) : 0;
 const encP = (p, part) => p + 128 * blockOf(part);
 // same pitch, overlapping: the later note wins, the earlier one is cut where it starts (one MIDI channel)
 function resolveSamePitch(list) {
@@ -3479,14 +3843,20 @@ function resolveSamePitch(list) {
 const WW = () => S.writeWhat || 'both';
 // (the buttons are the section's: in a song each section goes by its own, see buildSong)
 const incLayer = (which, layer) => which === 'write'
-  ? ({gtr: ['both', 'gtr'], gtr2: ['both', 'gtr', 'gtr2'], chords: ['both', 'chords', 'harm'], bass: ['both', 'chords', 'bass'], line: ['both', 'line']})[layer].includes(WW())
-  : (layer === 'gtr' ? (GUITAR() ? gtrOn() : S.M.playChords) : layer === 'chords' ? harmOn() : layer === 'bass' ? S.M.playBass !== false : S.M.playMel);
+  ? ({gtr: ['both', 'gtr'], gtr2: ['both', 'gtr', 'gtr2'], lead: ['both', 'lead'], lead2: ['both', 'lead2'], chords: ['both', 'chords', 'harm'], bass: ['both', 'chords', 'bass'], line: ['both', 'line']})[layer].includes(WW())
+  : (LEAD_KEYS.includes(layer) ? leadOn(layer) : layer === 'gtr' ? (GUITAR() ? gtrOn() : S.M.playChords) : layer === 'chords' ? harmOn() : layer === 'bass' ? S.M.playBass !== false : S.M.playMel);
 // the guitar in a written clip or file: 'chords' and 'chords + bass' hold it only where it stands in for them. own: it gets a clip of its own there
 const wGtr = (ev, e, own) => own ? incLayer('write', 'gtr') || incLayer('write', 'chords') && gAlone(ev, e) : WW() === 'both' ? !GOUT() : WW() === 'gtr' || incLayer('write', 'chords') && gAlone(ev, e);
 // the second guitar as it goes out: through the same guitar plugin as the first. Into one clip only by itself
 function g2Events(ev, which) {
   if (!ev.gtr2 || (which === 'write' ? WW() !== 'gtr2' : !ev.off && !incLayer(which, 'gtr'))) return []; const l = ev.gtr2.filter(e => which === 'write' || !ev.off || !ev.off.has(e)).map(e => e.slice(0, 6));
   return RH.G.render(resolveSamePitch(l), MAX || which === 'write' ? GP() : RH.G.plug(null), bpmNow(), ev.total).map(e => { if (which !== 'write') e[4] = 5; return e; });
+}
+// a lead as it goes out. Into one clip only by itself, and with slides: Live lets nobody write a pitch wheel into a clip
+const leadBends = () => !!MAX && WHEEL();
+function leadOut(ev, k, which) {
+  const x = ev[k]; if (!x || (which === 'write' ? WW() !== k : !ev.off && !incLayer(which, k))) return []; const l = (which !== 'write' && leadBends() ? x.wline : x.line).filter(e => which === 'write' || !ev.off || !ev.off.has(e)).map(e => e.slice(0, 6));
+  return RH.G.render(resolveSamePitch(l), MAX || which === 'write' ? LP() : RH.G.plug(null), bpmNow(), ev.total).map(e => { if (which !== 'write') e[4] = LEAD_PART[k]; return e; });
 }
 function playEvents(ev, which) {
   which = which || 'play'; if (which === 'write' && WW() === 'drums') return drumEvents(ev);
@@ -3509,20 +3879,22 @@ function playEvents(ev, which) {
   // the bass sound (S.bs): only where the bass is alone, on its own Part or in a clip of its own. On a shared track it stays as it is
   const bs = BP(), forBass = d => !!bs.oct && (d === 'bass' && MAX || d === 'clip' && WW() === 'bass');
   const groups = {}; out.forEach(e => (groups[dest(e)] = groups[dest(e)] || []).push(e));
-  const res = [].concat(...Object.entries(groups).map(([d, l]) => { const r = resolveSamePitch(l), p = profile(d, l), o = forBass(d) ? RH.G.BASS.render(r, bs, bpmNow(), ev.total) : p ? RH.G.render(r, p, bpmNow(), ev.total) : r; if (MAX && (d === 'gtr' || d === 'chords')) o.forEach(e => { e[4] = d === 'gtr' ? 3 : 4; }); return o; }), ...[g2Events(ev, which)]).sort((a, b) => a[0] - b[0] || gRank(a) - gRank(b));
+  const res = [].concat(...Object.entries(groups).map(([d, l]) => { const r = resolveSamePitch(l), p = profile(d, l), o = forBass(d) ? RH.G.BASS.render(r, bs, bpmNow(), ev.total) : p ? RH.G.render(r, p, bpmNow(), ev.total) : r; if (MAX && (d === 'gtr' || d === 'chords')) o.forEach(e => { e[4] = d === 'gtr' ? 3 : 4; }); return o; }), ...[g2Events(ev, which)], ...LEAD_KEYS.map(k => leadOut(ev, k, which))).sort((a, b) => a[0] - b[0] || gRank(a) - gRank(b));
   if (which === 'write' && ev.total > 0) res.forEach(e => { if (e[0] + e[1] > ev.total) e[1] = Math.max(0.02, ev.total - e[0]); });   // nothing is written past the end of the clip (a pushed last note could overhang by a few ms)
   return res;
 }
 // one part on its own track / clip (Export .mid, parts into separate tracks): same clean-up as a written clip
-const oneTrack = (evs, total, gtr, bs) => { let l = resolveSamePitch(evs.map(e => [e[0], e[1], e[2], e[3], e[4] || 0].concat(RH.G.isTag(e[5]) || bs && e[5] > 1 ? [e[5]] : []))).sort((a, b) => a[0] - b[0]); if (gtr || l.some(e => RH.G.isTag(e[5]))) l = RH.G.render(l, GP(), bpmNow(), total); if (bs) l = RH.G.BASS.render(l, bs, bpmNow(), total); if (total > 0) l.forEach(e => { if (e[0] + e[1] > total) e[1] = Math.max(0.02, total - e[0]); }); return l; };
+const oneTrack = (evs, total, gtr, bs, lead) => { let l = resolveSamePitch(evs.map(e => [e[0], e[1], e[2], e[3], e[4] || 0].concat(RH.G.isTag(e[5]) || bs && e[5] > 1 ? [e[5]] : []))).sort((a, b) => a[0] - b[0]); if (gtr || l.some(e => RH.G.isTag(e[5]))) l = RH.G.render(l, lead ? LP() : GP(), bpmNow(), total); if (bs) l = RH.G.BASS.render(l, bs, bpmNow(), total); if (total > 0) l.forEach(e => { if (e[0] + e[1] > total) e[1] = Math.max(0.02, total - e[0]); }); return l; };
 // a track (or clip) for each part that is to be written: chords, guitar, bass, melody / arp. The first one goes to the selected track: the chords', or the guitar's where the chords play elsewhere
 // why there is nothing to write (nothing is sent then: an empty write would only wipe the clip)
-const noneTxt = () => WW() === 'bass' ? 'No bass to ' + TAKE + ' here: turn it on in the 𝄢 Bass tab or under Bass in ▦ Rhythm' : WW() === 'line' ? 'No ' + (S.M.mode === 'arp' ? 'arp' : 'melody') + ' to ' + TAKE + ' here' : WW() === 'drums' ? drumNone() : WW() === 'gtr2' ? 'No second guitar to ' + TAKE + ': turn it on in the 🎸 Guitar tab' : WW() === 'gtr' ? 'No guitar to ' + TAKE + ': turn it on in the 🎸 Guitar tab' : WW() === 'both' && gLeftOut() ? 'Only the guitar plays here: choose “guitar only” to write it' : 'Nothing to ' + TAKE;
-function writeTracks(ev) {
+const noneTxt = () => WW() === 'bass' ? 'No bass to ' + TAKE + ' here: turn it on in the 𝄢 Bass tab or under Bass in ▦ Rhythm' : WW() === 'line' ? 'No ' + (S.M.mode === 'arp' ? 'arp' : 'melody') + ' to ' + TAKE + ' here' : WW() === 'drums' ? drumNone() : WW() === 'gtr2' ? 'No second guitar to ' + TAKE + ': turn it on in the 🎸 Guitar tab' : LEAD_KEYS.includes(WW()) ? 'No ' + (WW() === 'lead' ? '' : 'second ') + 'lead guitar to ' + TAKE + ': turn it on in the 🎸 Guitar tab' : WW() === 'gtr' ? 'No guitar to ' + TAKE + ': turn it on in the 🎸 Guitar tab' : WW() === 'both' && LEADS('lead') ? 'Only the lead guitar plays here: choose “lead guitar only” to write it' : WW() === 'both' && gLeftOut() ? 'Only the guitar plays here: choose “guitar only” to write it' : 'Nothing to ' + TAKE;
+function writeTracks(ev, file) {   // file: a .mid, which can carry the pitch wheel; Live lets nobody write it into a clip
+  const bent = file && WHEEL();
   if (WW() === 'drums') { const events = drumEvents(ev); return events.length ? [{name: 'Drums', drums: true, events}] : []; }
   const C = {name: 'Chords', events: incLayer('write', 'chords') ? oneTrack(ev.back.filter(e => e[4] !== 2), ev.total, !ev.gtr.length && !GOUT()) : []}, G = {name: 'Guitar', events: oneTrack(ev.gtr.filter(e => wGtr(ev, e, true)), ev.total, true)}, G2 = {name: 'Guitar 2', events: ev.gtr2 && incLayer('write', 'gtr2') ? oneTrack(ev.gtr2, ev.total, true) : []};
   return (GOUT() === 2 ? [G, G2, C] : [C, G, G2]).concat([{name: 'Bass', events: incLayer('write', 'bass') ? oneTrack(ev.back.filter(e => e[4] === 2), ev.total, false, BP()) : []},
-    {name: S.M.mode === 'arp' ? 'Arp' : 'Melody', events: incLayer('write', 'line') ? oneTrack(ev.line, ev.total) : []}]).filter(t => t.events.length);
+    {name: S.M.mode === 'arp' ? 'Arp' : 'Melody', events: incLayer('write', 'line') ? oneTrack(ev.line, ev.total) : []}],
+    LEAD_KEYS.map(k => ({name: LEAD_NAMES[k], wheel: bent && ev[k] ? ev[k].wheel : undefined, events: ev[k] && incLayer('write', k) ? oneTrack(bent ? ev[k].wline : ev[k].line, ev.total, true, null, true) : []}))).filter(t => t.events.length);
 }
 const wHasGtr = () => !!GUITAR() || songMode() && S.song.some(e => S.sections[e.s] && !!RH.guitarNorm((S.sections[e.s].R || {}).guitar));   // a guitar in what would be written: in a song, any section's
 const secHarm = R => { const g = RH.guitarNorm(R && R.guitar); return !!(g && g.harm); }, HARM = () => secHarm(S.R) || songMode() && S.song.some(e => S.sections[e.s] && e.s !== S.cur && secHarm(S.sections[e.s].R));   // a second guitar, here or in the song
@@ -3530,7 +3902,7 @@ const gLeftOut = () => MAX && GOUT() && wHasGtr() && S.writeTarget !== 4;   // e
 let pTimer = null, pState = null;
 // whole song: every chain entry × its repeats, each section with its own progression / rhythm / melody
 function buildSong() {
-  let t = 0; const chords = [], gtr = [], gtr2 = [], back = [], line = [], lineWith = [], starts = [], map = [], sigs = [], solo = new Set(), riff = [], drum = [], off = new Set(), heard = [];   // off: the notes a section's own buttons switch off. heard: the melodies / arps that play
+  let t = 0; const chords = [], gtr = [], gtr2 = [], back = [], line = [], lineWith = [], starts = [], map = [], sigs = [], solo = new Set(), riff = [], drum = [], off = new Set(), heard = [], leads = {};   // off: the notes a section's own buttons switch off. heard: the melodies / arps that play
   const firstSec = (S.song.map(e => S.sections[e.s]).find(q => q && (q.prog || []).length)) || null;
   S.song.forEach((e, ei) => {
     if (!S.sections[e.s] || !(S.sections[e.s].prog || []).length) return;
@@ -3545,21 +3917,22 @@ function buildSong() {
         // the bass leads into what follows: this section again, the next one, or (looping) the song's start
         const after = !last ? (S.prog[0] || {}).ch : nx ? nx.prog[0].ch : (S.loop && firstSec ? firstSec.prog[0].ch : null);
         const end = last ? riffEnding(V, !after || V.res && isLastEntry) : null, W = end ? Object.assign({}, V, {fill: false}) : V;   // (the riff's ending takes the place of the fill)
-        S.R = Object.assign({}, S.R, {_after: after || null, _gend: end, _fill: !!(W.fill && last), _dr: {first: r === 0, last, before: played}});
+        S.R = Object.assign({}, S.R, {_after: after || null, _gend: end, _fill: !!(W.fill && last), _dr: {first: r === 0, last, before: played}}, V.mel && r > 0 ? Object.assign({}, ...LEAD_KEYS.filter(k => leadSet(S.R, k)).map(k => ({[k]: Object.assign({}, S.R[k], {seed: (S.R[k].seed || 1) + r * 7919})}))) : null);
         const mod = varyPass(W, r, last, isLastEntry, nx);
         if (mod) { S.prog = mod.prog; S.M = mod.M; }
-        try { const x = buildEvents(); if (WW() === 'drums') x.drum = drumHits(x); x.on = ['gtr', 'chords', 'bass', 'line'].map(p => incLayer('play', p)); if (mod) x.slotMap = mod.slotMap; return x; } finally { S.prog = orig; S.M = origM; S.R = origR; }
+        try { const x = buildEvents(); if (WW() === 'drums') x.drum = drumHits(x); x.on = ['gtr', 'chords', 'bass', 'line'].concat(LEAD_KEYS).map(p => incLayer('play', p)); if (mod) x.slotMap = mod.slotMap; return x; } finally { S.prog = orig; S.M = origM; S.R = origR; }
       });
-      const [onG, onC, onB, onL] = ev.on, mute = x => x[4] === 1 ? !onL : x[4] === 2 ? !onB : RH.G.isTag(x[5]) ? !onG : !onC;
+      const [onG, onC, onB, onL, ...onLead] = ev.on, mute = x => x[4] === 1 ? !onL : x[4] === 2 ? !onB : RH.G.isTag(x[5]) ? !onG : !onC;
       const add = (to, l, line) => l.forEach(x => { const y = [x[0] + t].concat(x.slice(1)); to.push(y); if (line ? !onL : mute(x)) off.add(y); if (ev.alone && RH.G.isTag(x[5])) solo.add(y); });
       add(chords, ev.chords); add(gtr, ev.gtr); add(gtr2, ev.gtr2 || []); (ev.riff || []).forEach(h => riff.push(Object.assign({}, h, {t: h.t + t, slot: h.slot + starts.length}))); (ev.drum || []).forEach(h => drum.push([h[0] + t, h[1], h[2]])); add(back, ev.back); add(line, ev.line, true); add(lineWith, ev.lineWith || ev.line, true); if (onL) add(heard, (onC || onG) && !lineSplit() && ev.lineWith || ev.line, true);
+      LEAD_KEYS.forEach((k, q) => { const x = ev[k]; if (!x) return; const to = leads[k] = leads[k] || {line: [], wline: [], wheel: []}; ['line', 'wline'].forEach(w => x[w].forEach(n => { const y = [n[0] + t].concat(n.slice(1)); to[w].push(y); if (!onLead[q]) off.add(y); })); x.wheel.forEach(w => to.wheel.push([w[0] + t, w[1]])); });
       ev.starts.forEach((st, j) => { starts.push(st + t); map.push({sec: e.s, slot: ev.slotMap ? ev.slotMap[j] : j, entry: ei}); });
       { const sg = RH.meterOf(secMeter(S.sections[e.s])).sig, lst = sigs[sigs.length - 1];   // time signature changes along the song
         if (!lst || lst.n !== sg[0] || lst.d !== sg[1]) sigs.push({t, n: sg[0], d: sg[1]}); }
       t += ev.total; played += Math.ceil(ev.total / RH.meterOf(secMeter(S.sections[e.s])).bar - 1e-6);
     }
   });
-  return Object.defineProperties({chords, gtr, gtr2: gtr2.length ? gtr2 : undefined, back, line, lineWith, total: t, starts, map, sigs, solo: solo.size ? solo : undefined, riff: riff.length ? riff : undefined, drum: WW() === 'drums' ? drum : undefined}, {off: {value: off}, heard: {value: heard}});
+  return Object.defineProperties({chords, gtr, gtr2: gtr2.length ? gtr2 : undefined, back, line, lineWith, total: t, starts, map, sigs, solo: solo.size ? solo : undefined, riff: riff.length ? riff : undefined, drum: WW() === 'drums' ? drum : undefined, ...leads}, {off: {value: off}, heard: {value: heard}});
 }
 /* repeats that vary: build one pass of the section being played (S.prog/S.M are that section's) with
    V.mel: new melody on each repeat (locked bars stay) · V.turn: V7 into the next pass / next section at the end
@@ -3608,6 +3981,7 @@ function sendEv() {
   const ev = playEventsNow(), list = playEvents(ev);
   const msg = [+ev.total.toFixed(4), ev.starts.length, ...ev.starts.map(x => +x.toFixed(4)), list.length];
   list.forEach(e => msg.push(+e[0].toFixed(4), +e[1].toFixed(4), encP(e[2], e[4]), e[3]));
+  { const w = leadBends() ? [].concat(...LEAD_KEYS.map(k => ev[k] && list.some(e => e[4] === LEAD_PART[k]) ? ev[k].wheel.map(x => [x[0], blockOf(LEAD_PART[k]), x[1]]) : [])) : []; if (w.length) { msg.push(w.length); w.forEach(x => msg.push(+x[0].toFixed(4), x[1], x[2])); } }   // after the notes: the pitch wheel, (time, block, 0 … 16383)
   toMaxBulk('evload', msg);
 }
 function startPlay() {
@@ -3667,10 +4041,11 @@ function midiFile(tracks, bpm, sigs, total) {   // total: the length in beats, a
   (sigs && sigs.length ? sigs : [{t: 0, n: 4, d: 4}]).forEach(g => { const at = Math.round(g.t * TPQ); tb.push(...vlq(at - lastT), 0xff, 0x58, 4, g.n, Math.round(Math.log2(g.d)), 24, 8); lastT = at; });
   tb.push(0, 0xff, 0x2f, 0);
   out = out.concat(chunk('MTrk', tb));
+  const order = x => x[1] === 0x80 ? 0 : x[1] === 0xe0 ? 1 : 2;   // at one moment: ends, the wheel, beginnings
   for (const tr of tracks) {
     const ev = [];
-    tr.events.forEach(([st, d, p, v]) => { const a = Math.round(st * TPQ), b = Math.max(a + 1, Math.round((st + d) * TPQ) - 1); ev.push([a, 0x90, p, v], [b, 0x80, p, 0]); }); const ch = tr.drums ? 9 : 0;   // drums on channel 10, as every program expects them
-    ev.sort((x, y) => x[0] - y[0] || (x[1] === 0x80 ? -1 : 1));
+    tr.events.forEach(([st, d, p, v]) => { const a = Math.round(st * TPQ), b = Math.max(a + 1, Math.round((st + d) * TPQ) - 1); ev.push([a, 0x90, p, v], [b, 0x80, p, 0]); }); (tr.wheel || []).forEach(([t, v]) => ev.push([Math.round(t * TPQ), 0xe0, v & 127, v >> 7])); const ch = tr.drums ? 9 : 0;   // drums on channel 10, as every program expects them
+    ev.sort((x, y) => x[0] - y[0] || (tr.wheel ? order(x) - order(y) : x[1] === 0x80 ? -1 : 1));
     const bytes = [0, 0xff, 0x03, ...vlq(tr.name.length), ...[...tr.name].map(c => c.charCodeAt(0) & 127)];
     let last = 0; ev.forEach(([t, s, p, v]) => { bytes.push(...vlq(t - last), s | ch, p, v); last = t; });
     bytes.push(...vlq(Math.max(0, Math.round((total || 0) * TPQ) - last)), 0xff, 0x2f, 0);
@@ -3682,7 +4057,7 @@ function midiFile(tracks, bpm, sigs, total) {   // total: the length in beats, a
 const dragBtn = (what, label, tip) => `<button class="mdrag" data-mdrag="${what}" title="${tip}. A new track appears instead? Click the clock in your track's Inspector: it has to show a note">⠿ ${label}</button>`;
 function dragBar() {
   const of = songMode() ? 'the whole song' : 'this section', line = S.M.mode === 'arp' ? 'Arp' : 'Melody';
-  return `<span class="lbl" title="Hold a button and drag it onto a track or an empty place in your project">Drag to a track</span>${dragBtn('all', 'All parts', 'The parts of ' + of + ' that are on next to Play, each on a new track. For tracks you already have, drag the parts one by one')}${dragBtn('chords', 'Chords', 'The chords of ' + of)}${wHasGtr() ? dragBtn('gtr', 'Guitar', 'The guitar of ' + of) : ''}${HARM() ? dragBtn('gtr2', 'Guitar 2', 'The second guitar of ' + of) : ''}${dragBtn('bass', 'Bass', 'The bass of ' + of)}${dragBtn('line', line, 'The ' + line.toLowerCase() + ' of ' + of)}`;
+  return `<span class="lbl" title="Hold a button and drag it onto a track or an empty place in your project">Drag to a track</span>${dragBtn('all', 'All parts', 'The parts of ' + of + ' that are on next to Play, each on a new track. For tracks you already have, drag the parts one by one')}${dragBtn('chords', 'Chords', 'The chords of ' + of)}${wHasGtr() ? dragBtn('gtr', 'Guitar', 'The guitar of ' + of) : ''}${HARM() ? dragBtn('gtr2', 'Guitar 2', 'The second guitar of ' + of) : ''}${LEAD_KEYS.filter(LEADS).map(k => dragBtn(k, LEAD_NAMES[k], 'The ' + (k === 'lead' ? '' : 'second ') + 'lead guitar of ' + of)).join('')}${dragBtn('bass', 'Bass', 'The bass of ' + of)}${dragBtn('line', line, 'The ' + line.toLowerCase() + ' of ' + of)}`;
 }
 const plainName = s => String(s).replace(/[♯]/g, '#').replace(/[♭]/g, 'b').replace(/°/g, 'dim').replace(/ø/g, 'm7b5').replace(/×/g, 'x').replace(/[^\x20-\x7e]/g, '');
 // what: a part, or a chord {name, notes, beats}. The same notes as the clips and files of the Live device
@@ -3691,10 +4066,10 @@ function dragFile(what) {
   if (typeof what === 'object') { name = plainName(what.name); total = what.beats; tracks = [{name, events: what.notes.filter(p => p >= 0 && p < 128).map(p => [0, total, p, S.vel])}]; }
   else {
     if (!S.prog.length && !songMode()) return {err: 'Progression is empty'};
-    syncCur(); const was = S.writeWhat, part = {chords: 'Chords', gtr: 'Guitar', gtr2: 'Guitar 2', bass: 'Bass', line: S.M.mode === 'arp' ? 'Arp' : 'Melody'}[what];
+    syncCur(); const was = S.writeWhat, part = {lead: 'Lead', lead2: 'Lead 2', chords: 'Chords', gtr: 'Guitar', gtr2: 'Guitar 2', bass: 'Bass', line: S.M.mode === 'arp' ? 'Arp' : 'Melody'}[what];
     try {
-      S.writeWhat = what === 'drums' ? 'drums' : 'both'; const ev = songMode() ? buildSong() : buildEvents(); if (what === 'all' && ev.off) ['gtr', 'gtr2', 'back', 'line'].forEach(k => { if (ev[k]) ev[k] = ev[k].filter(e => !ev.off.has(e)); });   // (a song collects each section's kick guide only while it is asked for)
-      total = ev.total; sigs = songMode() ? ev.sigs : null; tracks = writeTracks(ev).filter(t => part ? t.name === part : what === 'drums' || ev.off || incLayer('play', {Chords: 'chords', Guitar: 'gtr', 'Guitar 2': 'gtr', Bass: 'bass'}[t.name] || 'line'));   // all: what is heard, by the buttons next to Play
+      S.writeWhat = what === 'drums' ? 'drums' : 'both'; const ev = songMode() ? buildSong() : buildEvents(); if (what === 'all' && ev.off) { ['gtr', 'gtr2', 'back', 'line'].forEach(k => { if (ev[k]) ev[k] = ev[k].filter(e => !ev.off.has(e)); }); LEAD_KEYS.forEach(k => { if (ev[k]) ['line', 'wline'].forEach(w => { ev[k][w] = ev[k][w].filter(e => !ev.off.has(e)); }); }); }   // (a song collects each section's kick guide only while it is asked for)
+      total = ev.total; sigs = songMode() ? ev.sigs : null; tracks = writeTracks(ev, true).filter(t => part ? t.name === part : what === 'drums' || ev.off || incLayer('play', {Chords: 'chords', Guitar: 'gtr', 'Guitar 2': 'gtr', Lead: 'lead', 'Lead 2': 'lead2', Bass: 'bass'}[t.name] || 'line'));   // all: what is heard, by the buttons next to Play
       if (!tracks.length && what === 'all') return {err: 'Nothing to drag: every part is off next to Play'};
       if (!tracks.length) { S.writeWhat = {chords: 'harm', all: 'both'}[what] || what; return {err: what === 'chords' ? 'No chords here: the guitar plays them' : noneTxt()}; }
     } finally { S.writeWhat = was; }
@@ -3792,7 +4167,7 @@ const ACT = {
   pushlive: () => { const sc = key().scale; if (!sc.live) return setStatus(sc.name + ' has no equivalent in Live\'s scale list', true); toMax('setlivescale', S.root, sc.live); setStatus('Set Live scale to ' + E.noteName(S.root, key()) + ' ' + sc.live); },
   openeditor: () => { toMax('openeditor'); },
   secpick: el => { const i = +el.dataset.v; if (i === S.cur && Date.now() - (ACT._lastSec || 0) < 400) { ACT.secren(); return; } ACT._lastSec = Date.now(); switchSection(i); },
-  secnew: () => { commit(); syncCur(); S.sections.push({name: nextName(), prog: [], R: Object.assign(JSON.parse(JSON.stringify(S.R)), S.R.bassGen ? {bassGen: Object.assign(JSON.parse(JSON.stringify(S.R.bassGen)), {locks: null, lockSig: null})} : {}, S.R.guitar && S.R.guitar.locks ? {guitar: Object.assign(JSON.parse(JSON.stringify(S.R.guitar)), {locks: null})} : {}), M: JSON.parse(JSON.stringify(S.M)), root: S.root, scale: S.scale, meter: S.meter}); switchSection(S.sections.length - 1); setStatus('New section ' + S.sections[S.cur].name + ': add chords or press ✦ Generate'); },
+  secnew: () => { commit(); syncCur(); S.sections.push({name: nextName(), prog: [], R: Object.assign(JSON.parse(JSON.stringify(S.R)), S.R.bassGen ? {bassGen: Object.assign(JSON.parse(JSON.stringify(S.R.bassGen)), {locks: null, lockSig: null})} : {}, S.R.guitar && S.R.guitar.locks ? {guitar: Object.assign(JSON.parse(JSON.stringify(S.R.guitar)), {locks: null})} : {}, ...LEAD_KEYS.filter(k => S.R[k]).map(k => ({[k]: Object.assign(JSON.parse(JSON.stringify(S.R[k])), {locks: null, lockSig: null})}))), M: JSON.parse(JSON.stringify(S.M)), root: S.root, scale: S.scale, meter: S.meter}); switchSection(S.sections.length - 1); setStatus('New section ' + S.sections[S.cur].name + ': add chords or press ✦ Generate'); },
   secdup: () => { commit(); syncCur(); const src = JSON.parse(JSON.stringify(S.sections[S.cur])); src.name = nextName(); S.sections.splice(S.cur + 1, 0, src);
     S.song.forEach(e => { if (e.s > S.cur) e.s++; }); switchSection(S.cur + 1); setStatus('Duplicated into section ' + src.name); },
   // rename in a small panel of our own (no window.prompt: an embedded web view may not show browser dialogs)
@@ -3965,6 +4340,17 @@ const ACT = {
   gunlock: () => { commit(); S.R.guitar = Object.assign({}, S.R.guitar, {locks: null}); rhChanged(); sendPads(); setStatus('All guitar bars unlocked'); },
   gpos: el => setGuitar({pos: el.dataset.v}),
   gstrum: el => setGuitar({strum: +el.dataset.v}),
+  ldsrc: el => { const v = el.dataset.v, w = ldSeat(); if ((v === 'mine') === ldMine(w)) return;
+    if (v === 'player') { setLead({mine: undefined, style: ML.leadKind(LEAD(w).pstyle) ? LEAD(w).pstyle : LEAD(w).style, pstyle: undefined}, w); setStatus('The player plays. Your own line is kept'); } else { const q = ldStored(w); setLine(q || ldNow(w), q ? 'Your own line plays' : 'Your own line: a copy of ' + (ldLong() > 16 ? 'the first 16 bars; from bar 17 it repeats' : 'what the player played') + '. Paint on it'); } },
+  ldcopy: () => { const w = ldSeat(); ldBar[w] = 0; setLine(ldNow(w), 'Your line is now a copy of what the player plays. Undo brings the old one back'); },
+  ldbar: el => { ldBar[ldSeat()] = +el.dataset.v; render(); },
+  ldbrush: el => { ldBrush = el.dataset.v; render(); }, ldacc: () => { ldAcc = !ldAcc; render(); }, ldpitch: el => { ldNote = el.dataset.v; render(); },
+  ldcell: (el, e) => { const q = ldEdit(), b = +el.dataset.b, i = +el.dataset.i; if (q) setLine(ldPut(q, b, i, ldNext(q, b, i, e && e.shiftKey ? 'tie' : e && e.altKey ? 'acc' : null))); },
+  ldnote: (el, e) => { const q = ldEdit(), b = +el.dataset.b, i = +el.dataset.i; if (!q) return; const n = ldMove(q, b, i, !!(e && e.shiftKey)); if (n == null) return setStatus('The guitar has no such note'); setLine(RH.leadLineSet(q, ldBar[ldSeat()], b, i, null, n)); },
+  ldtrip: el => { const q = ldEdit(); if (q) setLine(RH.leadLineTrip(q, ldBar[ldSeat()], +el.dataset.b)); },
+  ldlen: el => { const q = ldEdit(); if (q && +el.dataset.v !== q.bars.length) setLine(RH.leadLineSize(q, +el.dataset.v), 'The line is ' + el.dataset.v + (+el.dataset.v === 1 ? ' bar' : ' bars') + ' long'); },
+  lddup: el => { const q = ldEdit(), w = ldSeat(); if (!q) return; const all = el.dataset.v === 'all', from = ldBar[w], to = (from + 1) % q.bars.length; if (!all) ldBar[w] = to; setLine(RH.leadLineCopy(q, from, all ? 'all' : to), all ? 'Every bar plays bar ' + (from + 1) : 'Bar ' + (from + 1) + ' copied to bar ' + (to + 1)); },
+  ldclear: () => { const q = ldEdit(), w = ldSeat(); if (!q) return; q.bars[ldBar[w]] = ''; setLine(RH.leadLineNorm(q), 'Bar ' + (ldBar[w] + 1) + ' is empty'); },
   bfsrc: el => { const v = el.dataset.v; if ((v === 'mine') === bfMine()) return;
     if (v === 'player') { commit(); delete BG().mine; rhChanged(); setStatus('The player plays. Your own bass riff is kept'); } else { const q = bfStored(); const long = Math.ceil(SP().reduce((a, x) => a + x.beats, 0) / BAR() - 1e-6) > 8;   // (a riff is eight bars at most)
       setBassRiff(q || bfNow(), q ? 'Your own bass riff plays' : long ? 'Your own bass riff: a copy of the first 8 bars the player played. From bar 9 it repeats. Paint on it' : 'Your own bass riff: a copy of what the player played. Paint on it'); } },
@@ -3977,9 +4363,10 @@ const ACT = {
   bflen: el => { const q = bfEdit(); if (q && +el.dataset.v !== q.bars.length) setBassRiff(RH.bassRiffSize(q, +el.dataset.v), 'The bass riff is ' + el.dataset.v + (+el.dataset.v === 1 ? ' bar' : ' bars') + ' long'); },
   bfdup: el => { const q = bfEdit(); if (!q) return; const all = el.dataset.v === 'all', to = (bfBar + 1) % q.bars.length, from = bfBar; if (!all) bfBar = to; setBassRiff(RH.bassRiffCopy(q, from, all ? 'all' : to), all ? 'Every bar plays bar ' + (from + 1) : 'Bar ' + (from + 1) + ' copied to bar ' + (to + 1)); },
   bfclear: () => { const q = bfEdit(); if (!q) return; q.bars[bfBar] = q.m ? '' : Array(4).fill('....').join(' '); setBassRiff(RH.bassRiffNorm(q), 'Bar ' + (bfBar + 1) + ' is empty'); },
-  rfsrc: el => { const v = el.dataset.v; if ((v === 'riff') === rfMine()) return;
+  rfsrc: el => { const v = el.dataset.v, g2 = rfSecond(); if ((v === 'riff') === rfOf(g2).mine()) return;
+    if (g2) { const G = rfOf(true), q = G.stored(), h = S.R.guitar.hpl; if (v === 'style') CHANGE.gsel({dataset: {k: 'harm'}, value: RH.gHarmIs(h) && h !== 'own' ? h : 'auto'}); else setRiff(q || G.now(), q ? 'The second guitar plays your own riff' : /^[3568]$/.test(GUITAR().harm) ? 'The second guitar has a riff of its own now, a copy of the first one\'s. Paint on it' : 'The second guitar\'s own riff: a copy of what it played. Paint on it'); return; }
     if (v === 'style') { setGuitar({src: 'style'}); setStatus('The style plays. Your own riff is kept'); } else { const q = rfStored(); setRiff(q || rfNow(), q ? 'Your own riff plays' : 'Your own riff: a copy of what the style played. Paint on it'); } },
-  rfcopy: () => { rfBar = 0; setRiff(rfNow(), 'Your riff is now a copy of the style\'s riff. Undo brings the old one back'); },
+  rfcopy: () => { rfBar = 0; setRiff(rfOf(rfSecond()).now(), 'Your riff is now a copy of the one that played. Undo brings the old one back'); },
   rfbar: el => { rfBar = +el.dataset.v; render(); },
   rfbrush: el => { rfBrush = el.dataset.v; render(); }, rfmute: el => { rfMute = el.dataset.v; render(); }, rfstring: el => { rfString = el.dataset.v; render(); }, rfacc: () => { rfAcc = !rfAcc; render(); },
   rftwo: el => { rfTwo = el.dataset.v === '1'; render(); }, rfpalm: el => { rfPalm = el.dataset.v; render(); }, rfpitch: el => { rfNote = el.dataset.v; render(); },
@@ -3987,7 +4374,7 @@ const ACT = {
   rfnote: (el, e) => { const q = rfEdit(), b = +el.dataset.b, i = +el.dataset.i; if (!q) return;
     const m = rfNoteNext(RH.riffNoteAt(q, rfBar, b, i), !!(e && e.shiftKey)); if (m == null) return setStatus('A note goes from ' + -RH.RIFF_LOW + ' steps down to ' + RH.RIFF_TOP + ' steps up');
     // the first number set by hand: from now on every note of the riff goes to the string where it has room. Where that moves other notes (they had jumped an octave on their string), say so
-    const moved = !q.wide && q.nt && rfPitches(q) !== rfPitches(Object.assign({}, q, {wide: 1}));
+    const moved = !rfSecond() && !q.wide && q.nt && rfPitches(q) !== rfPitches(Object.assign({}, q, {wide: 1}));
     setRiff(RH.riffNoteSet(q, rfBar, b, i, m), moved ? 'Notes of this riff now go to the string where they have room: some that had jumped an octave sound where their number says. Undo brings the old riff back' : null); },
   rfvary: el => riffSection(el.dataset.v),
   rftrip: el => { const q = rfEdit(); if (q) setRiff(RH.riffTrip(q, rfBar, +el.dataset.b, BAR())); },
@@ -4005,6 +4392,10 @@ const ACT = {
   dreset: () => setDrums({own: undefined}, 'Back to the groove of the style'),
   dmap: () => { dMap = !dMap; render(); },
   drumwrite: () => { const was = [S.writeWhat, S.writeTarget]; S.writeWhat = 'drums'; S.writeTarget = 0; try { ACT[MAX ? 'writeclip' : 'exportmid'](); } finally { [S.writeWhat, S.writeTarget] = was; } },   // (the menus stay as they are)
+  gmore: () => { gMore = !gMore; render(); },
+  seat: el => { gSeat = el.dataset.v; render(); },
+  seaton: el => { const v = el.dataset.v; gSeat = v; ACT[{g1: 'gtron', g2: 'g2on', lead: 'leadon', lead2: 'lead2on'}[v]](); },
+  g2on: () => { const on = !seatOn('g2'); asOne(() => { if (on && !gtrOn()) switchGuitar(true); const g = S.R.guitar = Object.assign({}, S.R.guitar), was = GUITAR().harm; if (!on) g.hwas = was; gSeat = 'g2'; CHANGE.gsel({dataset: {k: 'harm'}, value: on ? was || (RH.gHarmIs(g.hwas) ? g.hwas : 'auto') : ''}); }, gtrAlone()); },
   gsetup: () => { gSetup = !gSetup; render(); },
   proll: () => { setPiano({seed: 1 + Math.floor(Math.random() * 999999)}); setStatus('New piano variation'); },
   rtoggle: el => { setR(el.dataset.k, !S.R[el.dataset.k]); },
@@ -4121,10 +4512,19 @@ const ACT = {
   modmain: () => { const b = modTarget(); commit(); S.root = b.root; S.scale = b.scale.id; S.prog.forEach(sl => { if (sl.key && sl.key.root === b.root && sl.key.scale === b.scale.id) delete sl.key; }); S.mod.root = null; changed(); setStatus('Main key is now ' + MO.keyLabel(key())); },
   clearkey: () => { commit(); delete S.prog[F.i].key; changed(); },
   view: el => { if (S.view === 'learn' && el.dataset.v !== 'learn') { earStop(); cofDid = 0; vlDid = 0; } if (el.dataset.v === 'learn' && S.view !== 'learn') { if (isPlaying) stopPlay(); if (scalePlaying) stopScale(); }
-    S.view = el.dataset.v; if (S.view === 'melody' && !S.M.touched) { S.M.touched = true; S.M.playMel = true; } pop = null; if (S.view === 'guitar' && GOUT()) checkParts(); render(); save(); refreshPlay(); },
+    S.view = el.dataset.v; if (S.view === 'melody' && !S.M.touched) { S.M.touched = true; S.M.playMel = true; } pop = null; if (S.view === 'guitar' && (GOUT() || leadPlays())) checkParts(); render(); save(); refreshPlay(); },
   layer: el => { const k = el.dataset.v; S.M[k] = !S.M[k]; S.M.touched = true; render(); save(); refreshPlay();
     if (k === 'playChords' && GUITAR()) { sendPads(); setStatus(!S.M.playChords ? 'Chords off: ' + (gtrOn() ? 'the guitar plays alone' : 'nothing plays the chords') : gtrOn() && GP().keys && !GOUT() ? 'Chords on. They share the guitar\'s track, so ' + GP().name + ' plays them too' : 'Chords on'); } },
   gtron: () => switchGuitar(!gtrOn()),
+  leadon: () => switchLead(!leadOn('lead')),
+  leadmore: () => { leadMore = !leadMore; render(); },
+  lead2on: () => { const on = !leadOn('lead2'), had = LEADS('lead2'); gSeat = 'lead2'; asOne(() => { if (on && !leadOn('lead')) setLead({on: true, play: true}); setLead(on ? {on: true, play: true} : {on: false}, 'lead2'); }); if (on && !had) { checkParts(); render(); } setStatus(on ? 'Second lead on' + (VST ? ' (MIDI channel 7)' : '. It plays where ChordWorks Part is set to Lead 2') : 'Second lead off'); },
+  lroll: el => { const k = leadOf(el); setLead({seed: 1 + Math.floor(Math.random() * 999999)}, k); setStatus('New lead line' + (Object.keys(LEAD(k) && LEAD(k).locks || {}).length ? ' (locked bars kept)' : '')); },
+  llock: el => { const b = +el.dataset.v, k = leadOf(el), L = LEAD(k); if (!L) return; const was = !!(L.locks || {})[b], notes = was ? null : barNotes(leadRaw(L, L.seed || 1, true, buildEvents().hears[k]), b); if (notes && !notes.length && (buildEvents().hears[k] || {}).own) { setStatus('This lead has no line of its own in bar ' + (b + 1)); return; } commit(); setLock(b, notes, L); render(); save(); refreshPlay(); setStatus('Lead bar ' + (b + 1) + (was ? ' unlocked' : ' locked: it keeps these notes')); },
+  lreroll: el => { const b = +el.dataset.v, k = leadOf(el), L = LEAD(k); if (!L) return; commit(); const H = buildEvents().hears[k], old = JSON.stringify(barNotes(leadRaw(L, L.seed || 1, true, H), b)); let notes = [], tries = 0;
+    do { notes = barNotes(leadRaw(L, 1 + Math.floor(Math.random() * 999999), false, H), b); tries++; } while ((JSON.stringify(notes) === old || !notes.length) && tries < 8); if (!notes.length) { setStatus('The lead does not play in bar ' + (b + 1)); return; } setLock(b, notes, L); render(); save(); refreshPlay(); setStatus('Lead bar ' + (b + 1) + ' re-rolled and locked'); },
+  lrefit: el => { const b = +el.dataset.v, L = LEAD(leadOf(el)); if (!L) return; commit(); refitBar(b, L); render(); save(); refreshPlay(); setStatus('Lead bar ' + (b + 1) + ': locked notes moved onto the new chords'); },
+  lunlock: el => { setLead({locks: null, lockSig: null}, leadOf(el)); setStatus('All lead bars unlocked'); },
 
   mset: el => { setPath(S.M, el.dataset.k, parseVal(el.dataset.v)); melChanged(); },
   mstep: el => { const [lo, hi] = (el.dataset.r || '0,127').split(',').map(Number); setPath(S.M, el.dataset.k, Math.max(lo, Math.min(hi, getPath(S.M, el.dataset.k) + +el.dataset.v))); melChanged(); },
@@ -4212,13 +4612,13 @@ const ACT = {
     if (!S.prog.length && !songMode()) return setStatus('Progression is empty', true);
     const ev = songMode() ? buildSong() : buildEvents();
     const base = songMode() ? songName() : (S.sections.length > 1 ? S.sections[S.cur].name + ' · ' : '') + progName();
-    const name = WW() === 'line' ? (S.M.mode === 'arp' ? 'Arp' : 'Melody') + ' · ' + base : WW() === 'bass' ? 'Bass · ' + base : WW() === 'gtr' ? 'Guitar · ' + base : WW() === 'gtr2' ? 'Guitar 2 · ' + base : WW() === 'drums' ? 'Drums · ' + base : base;
+    const name = WW() === 'line' ? (S.M.mode === 'arp' ? 'Arp' : 'Melody') + ' · ' + base : WW() === 'bass' ? 'Bass · ' + base : WW() === 'gtr' ? 'Guitar · ' + base : WW() === 'gtr2' ? 'Guitar 2 · ' + base : LEAD_KEYS.includes(WW()) ? LEAD_NAMES[WW()] + ' · ' + base : WW() === 'drums' ? 'Drums · ' + base : base;
     const p = pack(ev, name); if (none(p[2])) return;
     toMaxBulk('writeclip', [S.writeTarget, p[1], p[0]].concat(p.slice(2))); setStatus('Writing clip…');
   },
   exportmid: () => {
     if (!S.prog.length && !songMode()) return setStatus('Progression is empty', true);
-    const ev = songMode() ? buildSong() : buildEvents(), tracks = writeTracks(ev);
+    const ev = songMode() ? buildSong() : buildEvents(), tracks = writeTracks(ev, true);
     if (!ev.gtr.length && incLayer('write', 'chords') && !(tracks[0] && tracks[0].name === 'Chords')) tracks.unshift({name: 'Chords', events: []});
     if (!tracks.length) return setStatus(noneTxt(), true);
     const sg = RH.meterOf(METER()).sig, data = midiFile(tracks, S.bpm, songMode() ? ev.sigs : [{t: 0, n: sg[0], d: sg[1]}], ev.total);
@@ -4238,7 +4638,7 @@ const CHANGE = {
   wtarget: el => { S.writeTarget = +el.value; if (GOUT() && wHasGtr()) render(); save(); },
   wwhat: el => { S.writeWhat = el.value; save(); },
   meter: el => { setMeter(el.value); },
-  outbus: el => { const was = isPlaying && (SPLIT() || GOUT()); if (was) stopPlay();   // (the notes that sound end on the bus they began on)
+  outbus: el => { const was = isPlaying && (SPLIT() || GOUT() || HARM() || leadPlays()); if (was) stopPlay();   // (the notes that sound end on the bus they began on)
     S.out.bus = +el.value; checkParts(); render(); save(); sendPads(); if (was) startPlay(); },
   gpreset: el => { if (!el.value) return; const kind = el.dataset.kind, G = gridOf(kind);
     if (el.value === 'chord') { const id = S.R.pattern; setGrid(kind, SG.fromPattern(RH.patternString(id, S.R), RH.patternGrid(id, S.R), METER(), kind), 'Grid copied from the chord rhythm (' + patName(id) + ')'); }
@@ -4256,8 +4656,12 @@ const CHANGE = {
     if (k === 'style') pianoSwing(was && was.style); },
   prange: el => { setPiano({amt: +el.value / 100}); },
   rfready: el => { const q = RH.guitarReadyRiff(el.value, METER()), was = GUITAR(), had = !!rfStored(); if (!q) return; rfBar = 0; setRiff(q, el.value + ' is now your riff. Paint on it to change it' + (had ? '. Undo brings your old one back' : '')); guitarSwing(was && was.style); },
-  gsel: el => { if (el.dataset.k === 'harm') { const had = HARM(); setGuitar({harm: el.value}); if (HARM() !== had) { checkParts(); render(); } return setStatus(el.value ? 'Second guitar: ' + RH.gHarmName(GUITAR()) + (VST ? ' (MIDI channel 5)' : '. It plays where ChordWorks Part is set to Guitar 2') : 'Second guitar off'); }
+  gsel: el => { if (el.dataset.k === 'harm') { const had = HARM(), was = (GUITAR() || {}).harm; setGuitar(Object.assign({harm: el.value}, el.value === 'own' && was && was !== 'own' ? {hpl: was} : null)); if (HARM() !== had) { checkParts(); render(); } return setStatus(el.value ? 'Second guitar: ' + RH.gHarmName(GUITAR()) + (VST ? ' (MIDI channel 5)' : '. It plays where ChordWorks Part is set to Guitar 2') : 'Second guitar off'); }
     const was = GUITAR(); setGuitar(Object.assign({[el.dataset.k]: el.value}, el.dataset.k === 'style' && (rfStored() || S.R.guitar && S.R.guitar.src === 'riff') ? {src: 'style'} : null)); if (el.dataset.k === 'style') guitarSwing(was && was.style); },
+  band: el => setBand(el.value),
+  lsel: el => { const k = el.dataset.k, v = el.value; if (k === 'wheel') { setGtr({wheel: v === 'on' ? undefined : false}); return; } if (k === 'sound') return setGtr({lead: v || undefined});
+    if (k === 'style') return setLead(Object.assign({style: v, busy: undefined, scale: undefined, mine: undefined, pstyle: undefined}, ...LEAD_OLD.map(k => ({[k]: undefined}))), leadOf(el)); setLead({[k]: k === 'oct' ? (v === '' ? undefined : +v) : v}, leadOf(el)); },   // (a style brings its own density and scale)
+  lrange: el => setLead({busy: +el.value / 100}, leadOf(el)),
   grange: el => { const k = (el.dataset || {}).k; setGuitar({[k === 'gate' || k === 'accent' ? k : 'amt']: +el.value / 100}); },
   dmapset: el => { const id = el.value, was = drumMapId(); if (id === was) return; const to = id === 'own' ? drumMine() : RH.drumMap(id); if (!to) return render();
     setDrum(Object.assign({}, to, was === 'own' ? {mine: drumNow()} : null), 'Drum notes: ' + (id === 'own' ? 'your own' : (RH.DRUM_MAPS.find(x => x[0] === id) || ['', ''])[1]) + (was === 'own' ? '. Your own notes are kept: choose them again in the same menu' : '')); },
@@ -4287,6 +4691,7 @@ function setMeter(m) {
   // only the section being edited: other sections keep their own meter
   if (S.M && S.M.mel) { S.M.mel.locks = null; S.M.mel.lockSig = null; }   // bar-relative notes mean nothing in a new bar length
   if (S.R && S.R.bassGen) { S.R.bassGen.locks = null; S.R.bassGen.lockSig = null; }
+  LEAD_KEYS.forEach(k => { if (S.R && S.R[k]) S.R[k] = Object.assign({}, S.R[k], {locks: null, lockSig: null}); });
   if (S.R && S.R.guitar && S.R.guitar.locks) S.R.guitar = Object.assign({}, S.R.guitar, {locks: null});
   { let pos = 0, prevB = 0; S.prog.forEach(sl => { pos += sl.beats / from * to; const b = Math.max(prevB + 0.5, snap(pos)); sl.beats = b - prevB; prevB = b; }); }   // boundaries snap to 8ths, so whole bars stay whole
   S.prog.forEach(sl => { if (sl.rh && !ok(sl.rh)) delete sl.rh; if (sl.rh === 'custom') { delete sl.rh; delete sl.rhCustom; delete sl.rhGrid; } });
@@ -4437,8 +4842,8 @@ $app.addEventListener('pointermove', e => { if (!gsPaint) return; if (!(e.button
 /* the riff grid: the same, with the brush */
 let rfPaint = null;
 // which riff the grid on the page is: the guitar's, or the bass guitar's
-const rfGrid = () => S.view === 'bass' ? {mine: bfMine, stored: bfStored, now: bfNow, cur: bfStored, next: bfNext, put: bfPut, write: bfWrite, bar: () => bfBar}
-  : {mine: rfMine, stored: rfStored, now: rfNow, cur: () => GUITAR().riff, next: rfNext, put: (q, b, i, v) => RH.riffSet(q, rfBar, b, i, v, BAR()), write: rfWrite, bar: () => rfBar};
+const rfGrid = () => S.view === 'guitar' && /^lead/.test(seatNow()) ? {mine: () => ldMine(ldSeat()), stored: () => ldStored(ldSeat()), now: () => ldNow(ldSeat()), cur: () => ldStored(ldSeat()), next: ldNext, put: ldPut, write: ldWrite, bar: () => ldBar[ldSeat()]} : S.view === 'bass' ? {mine: bfMine, stored: bfStored, now: bfNow, cur: bfStored, next: bfNext, put: bfPut, write: bfWrite, bar: () => bfBar}
+  : {...rfOf(rfSecond()), next: rfNext, put: (q, b, i, v) => RH.riffSet(q, rfBar, b, i, v, BAR()), bar: () => rfBar};
 $app.addEventListener('pointerdown', e => { const c = e.button === 0 && e.target.closest ? e.target.closest('.rf') : null; rfPaint = null; const g = rfGrid(); if (!c || !g.mine() && g.stored()) return;
   const q = g.mine() ? g.cur() : g.now(), b = +c.dataset.b, i = +c.dataset.i; if (q) rfPaint = {b, i, last: b + ':' + i, on: false, v: g.next(q, b, i, e.shiftKey ? 'tie' : e.altKey ? 'acc' : 'drag')}; });   // a stroke paints the brush; only a click on the same note accents it
 $app.addEventListener('pointermove', e => { const p = rfPaint; if (!p) return; if (!(e.buttons & 1)) { rfPaintEnd(); return; }

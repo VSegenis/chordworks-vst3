@@ -103,21 +103,36 @@ struct Test : juce::JUCEApplication
             // a melody and a bass on parts of their own: their own MIDI channels
             js (v, "S.sync=true; S.loop=true; max.outlet('sync',1); max.outlet('evload',4,1,0,3, 0,1,60,90, 0,1,164,90, 0,1,332,90); max.outlet('evplay',1); 1"); spin (300);
             { auto o = go (*p, 0, 2); std::set<int> ch; for (auto& x : o) if (x.v) ch.insert (x.ch * 1000 + x.p); ok (ch == std::set<int> { 1060, 2036, 3076 }, "each part on its channel"); go (*p, 2, 0.1, {}, false); }
+            // the pitch wheel of a lead: on the melody's channel at its time, once round the loop too; back in the middle on Stop, a jump and a change
+            {
+                struct W { double t; int ch, v; }; auto wheels = [&] (double from, double beats, bool plays, int block) { std::vector<W> l; head.beat = from; head.plays = plays; const double step = head.bpm / 60 / 48000; double done = 0;
+                    while (done < beats - 1e-6) { juce::AudioBuffer<float> b (juce::jmax (2, p->getTotalNumOutputChannels()), block); b.clear(); juce::MidiBuffer m; p->processBlock (b, m); for (const auto e : m) if (e.getMessage().isPitchWheel()) l.push_back ({ from + done + e.samplePosition * step, e.getMessage().getChannel(), e.getMessage().getPitchWheelValue() }); done += block * step; if (plays) head.beat = from + done; } return l; };
+                const juce::String load = "stopPlay(); max.outlet('evload',4,1,0,2, 0,1,316,90, 2,1,318,90, 4, 0.5,2,9000, 0.75,2,16383, 1.25,2,8192, 3.5,2,10000); max.outlet('evplay',1); 1"; js (v, load); spin (300);
+                for (int block : { 64, 2048 }) { auto w = wheels (0, 8, true, block); std::erase_if (w, [] (auto& x) { return x.t > 7.9; }); const std::vector<W> want { { 0.5, 3, 9000 }, { 0.75, 3, 16383 }, { 1.25, 3, 8192 }, { 3.5, 3, 10000 }, { 4.5, 3, 9000 }, { 4.75, 3, 16383 }, { 5.25, 3, 8192 }, { 7.5, 3, 10000 } }; int wrong = std::abs ((int) w.size() - (int) want.size()); for (size_t i = 0; i < juce::jmin (w.size(), want.size()); ++i) if (std::abs (w[i].t - want[i].t) > 0.001 || w[i].ch != want[i].ch || w[i].v != want[i].v) ++wrong;
+                    ok (wrong == 0, "the wheel at its time, block " + juce::String (block) + ": " + juce::String (wrong) + " wrong, " + juce::String ((int) w.size()) + " came"); auto z = wheels (8, 0.1, false, 512); ok (z.size() == 1 && z[0].v == 8192 && z[0].ch == 3, "Stop: back in the middle"); ok (wheels (8, 0.1, false, 512).empty(), "and nothing after that"); }
+                { auto w = wheels (1, 0.1, true, 512); ok (! w.empty() && w[0].v == 16383, "starting inside a bend: it is bent"); auto j = wheels (2, 0.1, true, 512); ok (j.size() == 1 && j[0].v == 8192, "a jump out of it: the middle"); }
+                { wheels (0.8, 0.1, true, 512); js (v, "max.outlet('evload',4,1,0,1, 0,2,316,90); 1"); spin (200); auto w = wheels (0.9, 0.1, true, 512); ok (w.size() == 1 && w[0].v == 8192, "the bend is gone while it plays: the middle"); wheels (1, 0.1, false, 512); }
+                // what the page itself sends for a lead
+                js (v, "window.keepL=JSON.stringify(S); S.gtr={plug:'odin3',tuning:'std',str:'auto',maps:{}}; S.M.mode='melody'; S.M.playMel=true; S.R.lead={on:true,style:'lg:blues',role:'all',seed:3,tech:'some'}; startPlay(); 1"); spin (900);
+                const int n = js (v, "playEventsNow().lead.wheel.length").getIntValue(); auto w = wheels (0, 16, true, 512); auto z = wheels (16, 0.1, false, 512); std::cout << "a lead: " << w.size() << " wheel messages of " << n << std::endl;
+                ok (n > 50 && (int) w.size() >= n - 20 && (int) w.size() <= n, "a lead's bends and vibrato come out"); ok (std::all_of (w.begin(), w.end(), [] (auto& x) { return x.ch == 6; }), "on the lead's channel only"); ok ((w.empty() || w.back().v == 8192) && z.empty(), "and end in the middle");
+                js (v, "stopPlay(); S=JSON.parse(window.keepL); changed(); 1"); spin (400); go (*p, 0, 0.1, {}, false);
+            }
             // a whole arrangement: each part on its channel, every note the page means and no other
             js (v, "window.keepS=JSON.stringify(S); 1");
-            for (auto what : { "S.gtr={plug:'odin3',str:'single'}; S.R.guitar=Object.assign({},RH.GUITAR_DEFAULTS,{on:true,style:'rock8',harm:'3'}); S.bs={plug:'ezbass'}; S.R.bass='gen'; S.M.touched=true; S.M.playMel=true; S.M.playChords=true",
-                               "S.gtr={plug:'odinari',str:'single'}; S.R.guitar=Object.assign({},RH.GUITAR_DEFAULTS,{on:true,style:'funkline'}); S.R.swing=0.3; S.M.mode='arp'", "S.R.guitar.on=false; delete S.bs" })
+            for (auto what : { "S.gtr={plug:'odin3',str:'single'}; S.R.guitar=Object.assign({},RH.GUITAR_DEFAULTS,{on:true,style:'rock8',harm:'3'}); S.bs={plug:'ezbass'}; S.R.bass='gen'; S.M.touched=true; S.M.playMel=true; S.M.playChords=true; S.R.lead={on:true,style:'lg:shred',role:'all',seed:4,tech:'some'}; S.R.lead2={on:true,style:'lg:shred',role:'harm',seed:4,tech:'some'}",
+                               "S.gtr={plug:'odinari',str:'single'}; S.R.guitar=Object.assign({},RH.GUITAR_DEFAULTS,{on:true,style:'funkline'}); S.R.swing=0.3; S.M.mode='arp'", "S.R.guitar.on=false; delete S.bs; S.R.lead.play=false" })
             {
                 js (v, juce::String ("stopPlay(); ") + what + "; changed(); startPlay(); 1"); spin (900);
                 auto want = juce::JSON::parse (js (v, "(()=>{const ev=playEventsNow(); return JSON.stringify(playEvents(ev).map(e=>[+e[0].toFixed(4),encP(e[2],e[4]),e[3]]))})()"));
-                std::vector<Hit> w; if (auto* l = want.getArray()) for (auto& e : *l) { const int q = e[1], b = q >> 7; w.push_back ({ (double) e[0], q & 127, juce::jmax (1, (int) e[2]), b == 0 ? 1 : b == 1 ? 2 : b == 2 ? 3 : b == 17 ? 4 : b == 33 ? 5 : 99 }); }
+                std::vector<Hit> w; if (auto* l = want.getArray()) for (auto& e : *l) { const int q = e[1], b = q >> 7; w.push_back ({ (double) e[0], q & 127, juce::jmax (1, (int) e[2]), b == 0 ? 1 : b == 1 ? 2 : b == 2 ? 3 : b == 17 ? 4 : b == 33 ? 5 : b == 41 ? 6 : b == 49 ? 7 : 99 }); }
                 auto got = go (*p, 0, 16); auto end = go (*p, 16, 0.1, {}, false); auto both = got; both.insert (both.end(), end.begin(), end.end()); std::erase_if (got, [] (auto& x) { return ! x.v; });
                 auto by = [] (auto& x, auto& y) { return std::tuple (x.ch, x.p, x.beat) < std::tuple (y.ch, y.p, y.beat); }; std::sort (w.begin(), w.end(), by); std::sort (got.begin(), got.end(), by);
                 double far = 0; int wrong = std::abs ((int) w.size() - (int) got.size()); std::map<int, int> n;
                 for (size_t i = 0; i < juce::jmin (w.size(), got.size()); ++i) { ++n[got[i].ch]; if (w[i].ch != got[i].ch || w[i].p != got[i].p || w[i].v != got[i].v) ++wrong; else far = juce::jmax (far, std::abs (w[i].beat - got[i].beat)); }
                 std::cout << "parts:"; for (auto& [c, k] : n) std::cout << " channel " << c << ": " << k; std::cout << ", furthest " << far * 24000 << " samples" << std::endl;
                 ok (! w.empty() && wrong == 0, "the notes the page means: " + juce::String (wrong) + " wrong of " + juce::String ((int) w.size())); ok (far * 24000 <= 1.5, "at their time"); ok (hanging (both) == 0, "and all end");
-                if (juce::String (what).contains ("rock8")) ok (n.size() == 5, "five parts on five channels");
+                if (juce::String (what).contains ("rock8")) ok (n.size() == 7, "seven parts on seven channels");
             }
             // a held key: the guitar's velocities stay within what Odin reads as the open sound
             js (v, "S.gtr={plug:'odin3',str:'single'}; S.R.guitar.on=true; S.keysPlay='chord'; S.trig.mode='prog'; S.trig.base=36; changed(); sendPads(true); 1"); spin (700);
